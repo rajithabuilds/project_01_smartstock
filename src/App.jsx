@@ -4,7 +4,7 @@ import "./App.css";
 import DashboardCard from "./components/DashboardCard";
 
 function App() {
-  const [totalSales, setTotalSales] = useState(52);
+  const [totalSales, setTotalSales] = useState(50);
   const [totalStock, setTotalStock] = useState(105);
   const [products, setProducts] = useState([
     { id: 1, name: "Orginal Chicken", stock: 30 },

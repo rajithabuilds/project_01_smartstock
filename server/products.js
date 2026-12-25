@@ -59,7 +59,12 @@ export function products(api,{events}) {
       if ((current?.version ?? 0) !== expectedVersion) return retry(409)
       const before = current?.stock ?? 0
       const name = label(req.body.name ?? (Object.hasOwn(req.body,'name') ? null : current?.name))
-      const stock = Object.hasOwn(req.body,'stock') ? req.body.stock : current?.stock
+      let stock = Object.hasOwn(req.body,'stock') ? req.body.stock : current?.stock
+      if (type === 'movement') {
+        const {delta} = req.body
+        check(Number.isSafeInteger(delta) && delta !== 0)
+        stock = before + delta
+      }
       check(quantity(stock))
       const archived = type === 'archive'
       if (type === 'edit') check(name !== current.name || stock !== before)
@@ -75,6 +80,25 @@ export function products(api,{events}) {
       send(event)
     }
   }
+  const history = path + '/movements'
+  api.post(history,write('movement',['delta','reason']))
+  api.get(history, async (req,res) => {
+    const {limit='20',beforeVersion} = req.query
+    const positive = value => typeof value === 'string' && /^[1-9]\\d*$/.test(value) && quantity(Number(value))
+    check(Object.keys(req.query).every(k => ['limit','beforeVersion'].includes(k)))
+    check(positive(limit) && Number(limit) <= 100)
+    const filter = {productId:req.params.id}
+    if (beforeVersion !== undefined) {
+      check(positive(beforeVersion))
+      filter.version = {$lt:Number(beforeVersion)}
+    }
+    if (!await latest(req.params.id)) return res.sendStatus(404)
+    const items = await events.find(filter,{projection:{_id:0,signature:0,requestId:0}})
+      .sort({version:-1}).limit(Number(limit)+1).toArray()
+    const more = items.length > Number(limit)
+    if (more) items.pop()
+    res.json({items,nextBeforeVersion:more ? items.at(-1).version : null})
+  })
   api.post(base, write('opening',['name','stock']))
   api.patch(path, write('edit',['name','stock','reason']))
   api.delete(path, write('archive',[]))

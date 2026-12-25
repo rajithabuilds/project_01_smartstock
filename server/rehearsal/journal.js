@@ -235,7 +235,7 @@ export async function open(db) {
         .filter(e=>e.productId===filter.productId && (!filter.version || e.version<filter.version.$lt))
         .reverse().slice(0,n).map(e=>{
           const item = {...e}
-          for (const key of ['_id','signature','requestId','stage','base']) delete item[key]
+          for (const key of ['_id','signature','requestId','stage','base','actor','approvedBy']) delete item[key]
           return item
         })})})}
     }

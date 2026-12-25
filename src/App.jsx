@@ -3,17 +3,18 @@ import {steps} from './steps.js'
 import {useState,useEffect,useLayoutEffect,useRef} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard,{Navigation,Icon,Modal,InventoryRow} from './components/DashboardCard'
-import {client} from './client.js'
+import {can} from '../access.js'
+import {Staff,Restaurant} from './Staff.jsx'
 import {mutations} from './mutations.js'
 import './App.css'
 
 const environment = import.meta.env.APP_TARGET
-const connection = client(environment,location.origin)
-const {api,load} = connection
-const journal = () => mutations(connection,localStorage,navigator.locks)
+
 const uncertain = 'Unconfirmed save. Retry the original request before making changes.'
 
-export default function App() {
+export default function App({connection,user,logout,clear}) {
+  const {api,load} = connection
+  const journal = () => mutations(connection,localStorage,navigator.locks)
   const [data,setData] = useState(null)
   const [sales,setSales] = useState(50)
   const [search,setSearch] = useState('')
@@ -49,7 +50,7 @@ export default function App() {
     let active = true
     load().then(value=>{
       if (!active) return
-      const saved = journal().pending()
+      const saved = mutations(connection,localStorage,navigator.locks).pending()
       if (saved) {
         setPending(saved)
         setError(uncertain)
@@ -57,7 +58,7 @@ export default function App() {
       setData(value)
     }).catch(()=>{if(active) setError('Cannot verify inventory. Check API, database and browser storage.')})
     return ()=>{active=false}
-  },[])
+  },[connection,load])
 
   useEffect(()=>{
     if (!progress && !busy) return
@@ -106,10 +107,20 @@ export default function App() {
     finally { setBusy(false) }
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
     if (draft.method !== 'DELETE' && (parseQuantity(draft.stock) === null || !draft.name.trim()))
       return setError('Enter a name and safe whole quantity.')
+    if (draft.method==='DELETE' && user.role!=='manager') {
+      setBusy(true)
+      try {
+        await api('approvals','POST',{productId:draft.id,version:draft.version})
+        setPanel('')
+        setMessage('Archive requested. Check Staff Management for the decision.')
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+      return
+    }
     save(productRequest(draft))
   }
   async function showHistory(item,cursor) {
@@ -127,7 +138,7 @@ export default function App() {
     {pending && <button ref={retryButton} type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>
-  if (!data) return <main>{notice || 'Loading inventory…'}</main>
+  if (!data) return <main><button onClick={logout}>Sign out</button>{notice || 'Loading inventory…'}</main>
   const [items,settings] = data
   const value = parseQuantity(threshold?.text ?? '')
   const {totalStock,lowStockItems,visibleProducts} = inventoryView(items,settings.threshold,search,filter)
@@ -149,7 +160,7 @@ export default function App() {
     setThreshold({text:String(settings.threshold),version:settings.version})
     setPanel('Settings')
   }
-  const navigation = <Navigation close={()=>{reset();close()}} settings={showSettings}/>
+  const navigation = <Navigation close={()=>{reset();close()}} settings={showSettings} user={user} logout={logout} staff={()=>setPanel('Staff Management')}/>
   const query = <label className="search"><Icon name="search"/><input type="search" aria-label="Search products"
     placeholder="Search products" value={search} onChange={e=>setSearch(e.target.value)}/></label>
   return <>
@@ -177,16 +188,17 @@ export default function App() {
               <option value="all">All Products</option><option value="low">Low Stock</option>
               <option value="in-stock">In Stock</option><option value="out">Out of Stock</option>
             </select>
-            <button ref={addButton} className="primary" onClick={()=>open({name:''},'POST')}>＋ Add Product</button>
+            <button disabled={!can(user,'create')} ref={addButton} className="primary" onClick={()=>open({name:''},'POST')}>＋ Add Product</button>
           </fieldset>
         </div>
         <table aria-label="Inventory"><thead><tr><th>Item Name</th><th>Quantity</th><th>Status</th><th>Actions</th></tr></thead>
-          <tbody>{visibleProducts.map(item=><InventoryRow key={item.id} {...{item,progress,locked,move,open}}
+          <tbody>{visibleProducts.map(item=><InventoryRow canEdit={can(user,'edit')} canMove={can(user,'move')} key={item.id} {...{item,progress,locked,move,open}}
             more={row=>{setDraft(row);setPanel('Product actions')}}/>)}</tbody>
         </table>
         {!visibleProducts.length && <p>{items.length ? <>No matching products. <button onClick={()=>reset()}>Clear filters</button></>:'No products yet.'}</p>}
         <footer><span>{visibleProducts.length} of {items.length} products</span>
           <button onClick={()=>{setSales(s=>s+1);setMessage('Demo sale recorded.')}}>Record sale</button>
+          <button disabled={busy || !!progress} onClick={logout}>Sign out - {user.username}</button>
           <button disabled={blocked} onClick={showSettings}>Settings</button>
         </footer>
       </section>
@@ -195,30 +207,34 @@ export default function App() {
         {notice}
         <fieldset disabled={locked}>
           {panel==='SmartStock' ? navigation :
+           panel==='Staff Management' ? <Staff {...{api,user,save,clear}}/> :
            panel==='Settings' ? <>
+            <fieldset disabled={!can(user,'threshold')}>
             <label>Low Stock Threshold (saved {settings.threshold})
               <input inputMode="numeric" value={threshold.text} onChange={e=>setThreshold({...threshold,text:e.target.value})}/></label>
             {value===null && <p role="alert">Enter a safe whole number from zero.</p>}
             <button className="primary" disabled={value===null || value===settings.threshold}
               onClick={()=>save(['settings/inventory','PUT',{threshold:value,expectedVersion:threshold.version,requestId:crypto.randomUUID()}])}>Save threshold</button>
+            </fieldset>
+            <Restaurant {...{api,user}}/>
           </> : panel==='Product actions' ? <>
             <h3>{draft.name}</h3>
             <button onClick={()=>showHistory(draft)}>Movement history</button>
-            <button className="danger" onClick={()=>open(draft,'DELETE')}>Archive</button>
+            <button disabled={!can(user,'archive')} className="danger" onClick={()=>open(draft,'DELETE')}>Archive</button>
           </> : panel==='Movement history' ? <>
             <h3>{history.item.name}</h3>
             {history.items.map(row=><p key={row.version}><strong>v{row.version} · {row.type} · {row.name}</strong>
               {new Date(row.timestamp).toLocaleString()}<br/>{row.before} → {row.after} ({row.delta}) · {row.reason}</p>)}
             {history.nextBeforeVersion && <button onClick={()=>showHistory(history.item,history.nextBeforeVersion)}>Older</button>}
           </> : <form onSubmit={submit}>
-            {archive ? <p>Archive {draft.name}? This removes it from active inventory and totals.</p> : <>
+            {archive ? <p>Archive {draft.name}? {user.role==='manager'?'This removes it from active inventory and totals.':'A manager must approve before you can complete this archive.'}</p> : <>
               <label>Product name<input required maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
               <label>Stock<input required inputMode="numeric" value={draft.stock} onChange={e=>setDraft({...draft,stock:e.target.value})}/></label>
             </>}
             {draft.method==='PATCH' && parseQuantity(draft.stock)!==draft.originalStock &&
               <label>Reason (optional)<input maxLength={120} value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})}/></label>}
             <button type="button" onClick={close}>Cancel</button>
-            <button className={archive?'danger':'primary'} type="submit">{archive?'Confirm archive':'Save'}</button>
+            <button className={archive?'danger':'primary'} type="submit">{archive?(user.role==='manager'?'Confirm archive':'Request approval'):'Save'}</button>
           </form>}
         </fieldset>
       </Modal>}

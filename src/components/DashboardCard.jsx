@@ -28,13 +28,15 @@ export default function DashboardCard({title,value,icon,children}) {
   </article>
 }
 
-export function Navigation({settings,close}) {
+export function Navigation({settings,close,staff,logout,user}) {
   return <nav>
     <span><Icon name="grid"/>Dashboard <small>Planned</small></span>
     <button aria-current="page" onClick={close}><Icon name="box"/>Inventory</button>
-    {['Menu Planner','Staff Management','Shopping','Food Safety','Reports & Analysis'].map((name,i)=>
-      <span key={name}><Icon name={['menu','people','bag','check','sale'][i]}/>{name}<small>Planned</small></span>)}
+    <button onClick={staff}><Icon name="people"/>Staff Management</button>
+    {['Menu Planner','Shopping','Food Safety','Reports & Analysis'].map((name,i)=>
+      <span key={name}><Icon name={['menu','bag','check','sale'][i]}/>{name}<small>Planned</small></span>)}
     <button onClick={settings}><Icon name="settings"/>Settings</button>
+    <button onClick={logout}>Sign out - {user.username}</button>
   </nav>
 }
 
@@ -52,7 +54,7 @@ export function Modal({title,close,children}) {
   </dialog>
 }
 
-export function InventoryRow({item,progress,locked,move,open,more}) {
+export function InventoryRow({item,progress,locked,move,open,more,canMove,canEdit}) {
   const {name,stock,low} = item
   const selected = progress?.id===item.id
   const quantity = selected ? progress.stock : stock
@@ -60,14 +62,14 @@ export function InventoryRow({item,progress,locked,move,open,more}) {
   return <tr>
     <td>{name}</td>
     <td><div className="qty"><span>{quantity}</span><div>
-      <button disabled={disabled || quantity===Number.MAX_SAFE_INTEGER} aria-label={'Restock +1 '+name}
+      <button disabled={disabled || !canMove || quantity===Number.MAX_SAFE_INTEGER} aria-label={'Restock +1 '+name}
         title="Restock +1" onClick={()=>move(item,1)}>▲</button>
-      <button disabled={disabled || !quantity} aria-label={'Use 1 '+name}
+      <button disabled={disabled || !canMove || !quantity} aria-label={'Use 1 '+name}
         title="Use 1" onClick={()=>move(item,-1)}>▼</button>
     </div></div></td>
     <td><mark className={!stock?'empty':low?'low':''}>{!stock?'Out of Stock':low?'Low Stock':'In Stock'}</mark></td>
     <td>
-      <button disabled={disabled || selected} aria-label={'Edit '+name} title="Edit" onClick={()=>open(item,'PATCH')}><Icon name="edit"/></button>
+      <button disabled={disabled || selected || !canEdit} aria-label={'Edit '+name} title="Edit" onClick={()=>open(item,'PATCH')}><Icon name="edit"/></button>
       <button disabled={disabled || selected} aria-label={'More actions for '+name} title="History and archive" onClick={()=>more(item)}><Icon name="more"/></button>
     </td>
   </tr>

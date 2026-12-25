@@ -6,6 +6,7 @@ import {once} from 'node:events'
 import {connect,seed} from './db.js'
 import {client} from '../src/client.js'
 import {mutations} from '../src/mutations.js'
+import {testLogin} from './testLogin.js'
 import {app} from './app.js'
 
 test('reject unsafe configuration before connecting',async ()=>{
@@ -25,10 +26,11 @@ test('standalone MongoDB over loopback HTTP',async t=>{
   }
   await start()
   t.after(()=>new Promise(resolve=>server.close(resolve)))
+  const Authorization = await testLogin(store,server)
   const database = store.db.databaseName
   const call = (path,method='GET',body,headers={})=>fetch(
     'http://127.0.0.1:'+server.address().port+'/api/'+path,
-    {method,headers:{'Content-Type':'application/json','X-SmartStock-Database':database,...headers},body:JSON.stringify(body)})
+    {method,headers:{Authorization,'Content-Type':'application/json','X-SmartStock-Database':database,...headers},body:JSON.stringify(body)})
   async function read(path) {
     const result = await call(path)
     assert.equal(result.status,200)
@@ -158,6 +160,7 @@ test('standalone MongoDB over loopback HTTP',async t=>{
           assert.equal(records.size,1)
           assert.equal(JSON.parse([...records.values()][0]).request[2].requestId,JSON.parse(options.body).requestId)
         }
+        options.headers.Authorization = Authorization
         const response = await fetch('http://127.0.0.1:'+server.address().port+new URL(url).pathname,options)
         if (write && lose) {
           assert.ok(response.ok)

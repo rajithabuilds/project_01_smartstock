@@ -1,0 +1,105 @@
+import {Buffer} from 'node:buffer'
+import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto'
+import {promisify} from 'node:util'
+import {check,label} from './products.js'
+import {permissions,can} from '../access.js'
+
+const derive = promisify(scrypt)
+const digest = token=>createHash('sha256').update(token).digest('hex')
+const lifetime = 8*60*60*1000
+async function hash(password,salt) {
+  return derive(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024})
+}
+export async function matches(user,password) {
+  check(typeof password==='string' && password.isWellFormed() && password.length<=128)
+  const result = await hash(password,user?.salt ?? '00000000000000000000000000000000')
+  return user?.active && timingSafeEqual(result,Buffer.from(user.hash,'hex'))
+}
+export async function credentials(password) {
+  check(typeof password==='string' && password.isWellFormed() && password.trim().length>=12 && password.length<=128)
+  const salt = randomBytes(16).toString('hex')
+  return {salt,hash:(await hash(password,salt)).toString('hex')}
+}
+export function username(value) {
+  check(typeof value==='string' && /^[a-zA-Z0-9._-]{3,40}$/.test(value))
+  return value.toLowerCase()
+}
+export function fields(body,allowed) {
+  check(body && typeof body==='object' && !Array.isArray(body) &&
+    Object.keys(body).every(k=>allowed.includes(k)))
+}
+export function profile(body) {
+  const {role,active,permissions:rights} = body
+  check(['manager','staff'].includes(role) && typeof active==='boolean' &&
+    Array.isArray(rights) && rights.length<=Object.keys(permissions).length &&
+    rights.every(k=>typeof k==='string' && Object.hasOwn(permissions,k)))
+  return {name:label(body.name),role,active,permissions:role==='manager'?[]:[...new Set(rights)]}
+}
+export function view({_id:username,name,role,permissions,active,version}) {
+  return {username,name,role,permissions,active,version}
+}
+export function audit(db,actor,action,target='') {
+  return db.collection('activity').insertOne({actor,action,target,timestamp:new Date()})
+}
+
+// Local startup only. A fixed primary key prevents competing first managers.
+export async function bootstrap(db,password) {
+  const users = db.collection('employees')
+  if (await users.findOne({})) throw Error('Already configured')
+  await users.insertOne({_id:'manager',name:'First manager',role:'manager',permissions:[],
+    active:true,version:1,...await credentials(password)})
+  await audit(db,'manager','Initial setup')
+}
+
+export function authentication(api,{db}) {
+  const users = db.collection('employees'), sessions = db.collection('sessions')
+  let attempts = [], running = 0
+  api.post('/api/login',async(req,res)=>{
+    fields(req.body,['username','password'])
+    const id = username(req.body.username)
+    const password = req.body.password
+    check(typeof password==='string' && password.isWellFormed() && password.length<=128)
+    attempts = attempts.filter(time=>time>Date.now()-60000)
+    if (attempts.length>=20 || running>=3) return res.sendStatus(429)
+    attempts.push(Date.now())
+    running++
+    try {
+      const user = await users.findOne({_id:id})
+      if (!await matches(user,password)) {
+        await audit(db,'anonymous','Login failed',id)
+        return res.sendStatus(401)
+      }
+      const token = randomBytes(32).toString('hex')
+      const expires = new Date(Date.now()+lifetime)
+      await sessions.deleteMany({expires:{$lte:new Date()}})
+      await audit(db,id,'Login')
+      await sessions.insertOne({_id:digest(token),employee:id,version:user.version,expires})
+      res.json({token,user:view(user),expires})
+    } finally { running-- }
+  })
+  api.use(async(req,res,next)=>{
+    const auth = req.get('Authorization')
+    if (!/^Bearer [a-f0-9]{64}$/.test(auth)) return res.sendStatus(401)
+    const key = digest(auth.slice(7))
+    const session = await sessions.findOne({_id:key,expires:{$gt:new Date()}})
+    const user = session && await users.findOne({_id:session.employee,active:true,version:session.version})
+    if (!user) return res.sendStatus(401)
+    req.employee = view(user)
+    req.sessionKey = key
+    next()
+  })
+  api.get('/api/me',(req,res)=>res.json(req.employee))
+  api.post('/api/logout',async(req,res)=>{
+    await sessions.deleteOne({_id:req.sessionKey})
+    await audit(db,req.employee.username,'Logout')
+    res.json({ok:true})
+  })
+}
+
+export function requireRight(right) {
+  return async(req,res,next)=>{
+    if (right==='manageStaff' ? req.employee.role==='manager' : can(req.employee,right)) return next()
+    await audit(req.app.locals.db,req.employee.username,'Denied',right)
+    res.sendStatus(403)
+  }
+}

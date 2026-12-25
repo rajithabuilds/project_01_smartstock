@@ -1,0 +1,7 @@
+export const permissions = {
+  move:'Use and restock', create:'Add products', edit:'Edit products and counts',
+  archive:'Request archiving', threshold:'Change low stock threshold',
+  restaurant:'Edit restaurant settings', audit:'View team activity'
+}
+export const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
+export const can = (user,right)=>user.role === 'manager' || user.permissions.includes(right)

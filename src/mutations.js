@@ -27,7 +27,7 @@ export function mutations(client,storage,locks) {
       try {
         await client.api(...request)
       } catch (error) {
-        if (![400,404,409,413,415].includes(error.status)) return {pending:request}
+        if (![400,403,404,409,413,415].includes(error.status)) return {pending:request}
         storage.removeItem(key)
         return {rejected:error.message}
       }

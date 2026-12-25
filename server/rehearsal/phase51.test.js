@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {once} from 'node:events'
+import {testLogin} from '../testLogin.js'
 import {app} from '../app.js'
 import {seed} from '../db.js'
 import {Invalid} from '../products.js'
@@ -22,9 +23,10 @@ async function serve(t,store) {
   const server = app(store).listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(()=>new Promise(done=>server.close(done)))
+  const Authorization = await testLogin(store,server)
   return async (path,method='GET',body,status=200)=>{
     const response = await fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{
-      method,body:JSON.stringify(body),headers:{'Content-Type':'application/json',
+      method,body:JSON.stringify(body),headers:{Authorization,'Content-Type':'application/json',
         'X-SmartStock-Database':store.db.databaseName}})
     if (Array.isArray(status)) assert.ok(status.includes(response.status))
     else assert.equal(response.status,status)

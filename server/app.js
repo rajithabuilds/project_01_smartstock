@@ -1,6 +1,8 @@
 import {products, Invalid} from './products.js'
 import {settings} from './settings.js'
 import {databaseMode,targets} from '../environments.js'
+import {authentication} from './auth.js'
+import {administration,reserveApprovalIds} from './administration.js'
 import express from 'express'
 
 export function app(store) {
@@ -17,7 +19,7 @@ export function app(store) {
     if (origin) res.set('Access-Control-Allow-Origin',origin)
     if (req.method === 'OPTIONS') return res.set({
       'Access-Control-Allow-Methods':'GET,POST,PUT,PATCH,DELETE',
-      'Access-Control-Allow-Headers':'Content-Type, X-SmartStock-Database'
+      'Access-Control-Allow-Headers':'Content-Type, Authorization, X-SmartStock-Database'
     }).sendStatus(204)
     if (req.path !== '/api/health' || !['GET','HEAD'].includes(req.method)) {
       if (req.get('X-SmartStock-Database') !== database || store.db.databaseName !== database ||
@@ -33,7 +35,11 @@ export function app(store) {
     await store.db.command({ping:1})
     res.json({ok:true,environment,database})
   })
+  api.locals.db = store.db
+  authentication(api,store)
+  administration(api,store)
   api.param('id',(req,res,next,id) => id === '_settings' ? res.sendStatus(404) : next())
+  api.use(reserveApprovalIds)
   products(api,store)
   settings(api,store)
   api.use((req,res) => res.sendStatus(404))

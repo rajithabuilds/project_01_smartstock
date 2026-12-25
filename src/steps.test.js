@@ -1,4 +1,4 @@
-﻿import test from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import {steps} from './steps.js'
 import {inventoryView} from './inventory.js'

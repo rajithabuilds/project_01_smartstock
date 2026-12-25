@@ -1,4 +1,4 @@
-﻿export const initialProducts = [
+export const initialProducts = [
   { id: 1, name: "Original Chicken", stock: 30 },
   { id: 2, name: "Wicked Wings", stock: 20 },
   { id: 3, name: "Boneless", stock: 15 },

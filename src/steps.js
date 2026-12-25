@@ -1,4 +1,4 @@
-﻿import {movementRequest} from './requests.js'
+import {movementRequest} from './requests.js'
 
 // Keep the original version chain. A concurrent edit must never be absorbed
 // into the next tap just because it appeared in a refresh.

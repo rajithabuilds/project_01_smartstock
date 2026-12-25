@@ -1,8 +1,12 @@
 # SmartStock | PIS-001
 
-Local restaurant inventory demo for synthetic data only. Phase 2 stabilisation was accepted in PR #1. Phase 3 is ready for independent review.
+Local restaurant inventory demo for synthetic data only. Phase 2 stabilisation was accepted in PR #1. Phase 4 uses the Phase 3 API and persistence model.
 
-## CEO startup
+## CEO startup for Phase 4 review
+
+For a disposable walkthrough, skip the development commands and use **Isolated QA** below. Use Node 24 LTS, installed dependencies and an existing local standalone MongoDB. No development seed is needed.
+
+## Development startup
 
 Use Node 24 LTS and npm with an existing standalone MongoDB listening only on 127.0.0.1:27017. From the project folder, install locked dependencies once with npm ci on a fresh checkout. For development run
 
@@ -17,12 +21,21 @@ In a second terminal run npm run dev. Open http://127.0.0.1:5173 and check http:
 
 Use separate terminals for `npm run qa` (API on 3001) and `npm run qa:ui` (UI on 5174). Open http://127.0.0.1:5174 and verify the QA heading. Check http://127.0.0.1:3001/api/health for environment qa and the exact database printed by the API. Each port is fixed. A failed start never switches to development. Stop on any startup error. Stop QA with Ctrl+C for cleanup. An abrupt exit can leave that disposable database behind. Each QA launch creates a new one. Never point tests at an existing database.
 
-1. On a fresh QA run expect six products, 105 units, one low item at threshold 10 and 50 sales.
-2. Filter Low Stock and search for FILLET. Click **Use 1** once. Expect 104 globally without a dialog. Click **Restock +1** once. Expect 105 without a dialog. History should show one Use (-1) and one Restock (+1).
+1. On a fresh QA run expect six products, 105 units, one low item at threshold 10, zero out of stock and 50 demo sales.
+2. Filter Low Stock and search for FILLET. Click **▼ Use 1** once. Expect 104 globally without a dialog. Click **▲ Restock +1** once. Expect 105 without a dialog. History should show one Use (-1) and one Restock (+1).
 3. Clear search, add a zero-stock sample and explicitly save threshold 0. Only the sample should match Low Stock. Edit it to 2 and leave the optional reason blank. Expect 107 total and no low rows. Select All Products and verify Manual stock adjustment in History. Rename it without changing stock. Verify no reason field appears and History shows Renamed with zero delta.
 4. Record a sale. Expect 51 and no stock change. Reload. Expect 50 sales, 107 units and saved threshold 0. Sales are independent and in memory.
 5. Open the same edit in two windows. Save in one, then the other. Expect a conflict and reload prompt. Edit stock with a reason such as Physical count and verify that text in History. Choose Archive and cancel. Verify stock, history and version are unchanged. Choose Archive again and confirm without entering a reason. Verify the sample stays absent after refresh. History remains accessible by ID through the API.
 6. Stop the QA API and reload. Expect an error without sample values. Never restart shared MongoDB for testing.
+
+## Phase 4 controls and acceptance checks
+
+- Use the pencil to edit, and the ellipsis for Movement history or Archive. Archive requires confirmation. Settings opens the saved threshold. The bell clears search and shows Low Stock. Inventory clears both filters. The two desktop search fields share one query.
+- Counts cover all active products regardless of search. Low Stock includes zero. Out of Stock is the zero subset. In Stock means above threshold. Record sale changes only the demo number. Product photos and last-updated times are unavailable in the list API. Event timestamps appear in history.
+- On fresh QA with All Products selected, tap green ▲ ten times quickly, then red ▼ ten times on the same row. Expect the starting quantity and 20 distinct movements, newest first. Use Older to check the opening event. At zero, ▼ must disable. At the maximum safe integer, ▲ must disable.
+- While saving, the selected quantity previews the ordered taps. Totals, filters and status stay at the last completed batch until the batch ends. Other inventory actions are disabled. Each tap has its own ID and expected version. A conflict, unavailable lock, uncertainty or failed refresh stops the queue. Review the confirmed count and cancelled taps. Retry save sends only the original journalled request. Reload and reconcile history before entering any cancelled taps again.
+- Stay on the page until saving finishes. Only the in-flight request is journalled. Unsent taps are held in memory and cannot survive a forced close or crash. The browser may warn on navigation.
+- Check desktop, tablet and 360px phone layouts with long names and large quantities. Verify no sideways scrolling, visible keyboard focus, Enter/Space activation, Escape dismissal, focus return and touch taps. On compact screens use the navigation button. Planned modules are labels only.
 
 Run npm test, npm run lint and npm run build. Tests use Node's test runner, real loopback HTTP on an ephemeral port and a fresh UUID database with guarded cleanup. They simulate database read failure and restart the HTTP listener. Browser behaviour requires the manual checks above. npm run preview uses the same UI address after stopping Vite.
 

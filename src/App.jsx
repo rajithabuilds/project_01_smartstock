@@ -1,13 +1,13 @@
-import {movementRequest,productRequest} from './requests.js'
+import {productRequest} from './requests.js'
+import {steps} from './steps.js'
 import {useState,useEffect} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
-import DashboardCard from './components/DashboardCard'
+import DashboardCard,{Navigation,Icon,Modal,InventoryRow} from './components/DashboardCard'
 import {client} from './client.js'
 import {mutations} from './mutations.js'
 import './App.css'
 
 const environment = import.meta.env.APP_TARGET
-
 const connection = client(environment,location.origin)
 const {api,load} = connection
 const journal = () => mutations(connection,localStorage,navigator.locks)
@@ -24,7 +24,9 @@ export default function App() {
   const [pending,setPending] = useState(null)
   const [history,setHistory] = useState(null)
   const [threshold,setThreshold] = useState(null)
-
+  const [panel,setPanel] = useState('')
+  const [progress,setProgress] = useState(null)
+  const [message,setMessage] = useState('')
   useEffect(()=>{
     let active = true
     load().then(value=>{
@@ -39,34 +41,53 @@ export default function App() {
     return ()=>{active=false}
   },[])
 
+  useEffect(()=>{
+    if (!progress && !busy) return
+    function warn(e) { e.preventDefault(); e.returnValue=true }
+    window.addEventListener('beforeunload',warn)
+    return ()=>window.removeEventListener('beforeunload',warn)
+  },[progress,busy])
+
+  useEffect(()=>{
+    if (!message) return
+    const timer = setTimeout(()=>setMessage(''),3000)
+    return ()=>clearTimeout(timer)
+  },[message])
+
+  function finish(result,summary='') {
+    setPending(result.pending ?? null)
+    if (result.failed) {
+      setData(null)
+      setError(summary+' Cannot verify saved requests. Check storage and other windows, then reload.')
+    } else if (result.pending || result.rejected) {
+      if (result.data) setData(result.data)
+      setError(summary+' '+(result.rejected || uncertain))
+    } else {
+      setPanel('')
+      setData(result.data)
+      if (!result.data) setError(summary+' Saved, but refresh failed. Reload to see current inventory.')
+      else setMessage(summary || 'Changes saved.')
+    }
+  }
+
+  const [move] = useState(()=>steps(request=>journal().save(request),next=>{
+    setProgress(next)
+    setError('')
+    setMessage('')
+  },(result,count,skipped)=>{
+    setProgress(null)
+    finish(result,count+' stock changes saved.'+(skipped?' '+skipped+' later taps cancelled.':''))
+  }))
+
   async function save(request) {
     setBusy(true)
     setError('')
-    try {
-      const result = await journal().save(request)
-      if (result.pending) {
-        setPending(result.pending)
-        setError(uncertain)
-        return
-      }
-      setPending(null)
-      if (result.rejected) {
-        setError(result.rejected)
-        return
-      }
-      setDraft(null)
-      setHistory(null)
-      if (request[0] === 'settings/inventory') setThreshold(null)
-      setData(result.data)
-      if (!result.data) setError('Saved, but refresh failed. Reload to see current inventory.')
-    } catch {
-      setData(null)
-      setError('Cannot verify saved requests. Check browser storage and other windows, then reload.')
-    } finally { setBusy(false) }
+    setMessage('')
+    try { finish(await journal().save(request)) }
+    catch { finish({failed:true}) }
+    finally { setBusy(false) }
   }
-  function move(item,delta) {
-    save(movementRequest(item,delta))
-  }
+
   function submit(event) {
     event.preventDefault()
     if (draft.method !== 'DELETE' && (parseQuantity(draft.stock) === null || !draft.name.trim()))
@@ -79,6 +100,7 @@ export default function App() {
     try {
       const page = await api('products/'+item.id+'/movements'+(cursor?'?beforeVersion='+cursor:''))
       setHistory({item,...page})
+      setPanel('Movement history')
     } catch { setError('History unavailable.') }
     finally { setBusy(false) }
   }
@@ -87,72 +109,101 @@ export default function App() {
     {pending && <button type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>
-  if (!data) return <main className="container">{notice || 'Loading inventory...'}</main>
+  if (!data) return <main>{notice || 'Loading inventory…'}</main>
   const [items,settings] = data
-  const text = threshold?.text ?? String(settings.threshold)
-  const value = parseQuantity(text)
+  const value = parseQuantity(threshold?.text ?? '')
   const {totalStock,lowStockItems,visibleProducts} = inventoryView(items,settings.threshold,search,filter)
   const locked = busy || !!pending
+  const blocked = locked || !!progress
   const archive = draft?.method === 'DELETE'
   function open(item,method) {
     setError('')
     setDraft({...item,method,originalStock:item.stock,reason:'',stock:String(item.stock ?? '')})
+    setPanel(method==='DELETE'?'Archive product':method==='PATCH'?'Edit product':'Add product')
   }
-  return <main className="container">
-    <header className="header"><h1>SmartStock {environment === 'qa' && '(QA)'}</h1><p>Restaurant Inventory Management</p></header>
-    <section className="dashboard">
-      <DashboardCard title="Total Stock" value={totalStock} description="Units available"/>
-      <DashboardCard title="Total Products" value={items.length} description="Active products"/>
-      <DashboardCard title="Total Sales" value={sales} description="Units sold today"/>
-      <DashboardCard title="Low Stock Items" value={lowStockItems} description="Products need attention"/>
-    </section>
-    <button onClick={()=>setSales(s=>s+1)}>Record 1 Sale</button>
-    {!draft && notice}
-    <fieldset disabled={locked || !!draft}>
-      <button className="add-product-btn" onClick={()=>open({name:''},'POST')}>+ Add New Product</button>
-      <div className="threshold-setting">
-        <label>Low Stock Threshold (saved {settings.threshold}) <input inputMode="numeric" value={text}
-          onChange={e=>setThreshold({text:e.target.value,version:settings.version})}/></label>
-        <button disabled={value===null || value===settings.threshold} onClick={()=>save(['settings/inventory','PUT',
-          {threshold:value,expectedVersion:threshold?.version ?? settings.version,requestId:crypto.randomUUID()}])}>Save threshold</button>
-        {value===null && <span role="alert">Enter a safe whole number from zero.</span>}
+  function close() {
+    if (busy) return
+    setPanel('')
+    if (!pending) setError('')
+  }
+  function reset(next='all') { setSearch(''); setFilter(next) }
+  function showSettings() {
+    setThreshold({text:String(settings.threshold),version:settings.version})
+    setPanel('Settings')
+  }
+  const navigation = <Navigation close={()=>{reset();close()}} settings={showSettings}/>
+  const query = <label className="search"><Icon name="search"/><input type="search" aria-label="Search products"
+    placeholder="Search products" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+  return <>
+    <aside><strong><Icon name="box"/>SmartStock</strong><fieldset disabled={blocked}>{navigation}</fieldset></aside>
+    <main>
+      <header>
+        <button className="mobile" aria-label="Navigation" disabled={blocked} onClick={()=>setPanel('SmartStock')}><Icon name="menu"/></button>
+        <div><h1>Inventory Management {environment==='qa' && '(QA)'}</h1>
+          <small>{new Date().toLocaleDateString('en-NZ',{dateStyle:'full'})}</small></div>
+        <fieldset disabled={blocked}>{query}</fieldset>
+        <button title="Show low stock" aria-label="Show low stock" disabled={blocked} onClick={()=>reset('low')}><Icon name="bell"/></button>
+      </header>
+      <div className="cards">
+        <DashboardCard icon="box" title="Total Stock" value={totalStock}>Units available</DashboardCard>
+        <DashboardCard icon="grid" title="Total Products" value={items.length}>Active products</DashboardCard>
+        <DashboardCard icon="low" title="Low Stock Items" value={lowStockItems}>At or below {settings.threshold} units</DashboardCard>
+        <DashboardCard icon="out" title="Out of Stock Items" value={items.filter(i=>!i.stock).length}>Products at zero</DashboardCard>
+        <DashboardCard icon="sale" title="Total Sales" value={sales}>Demo · resets on reload</DashboardCard>
       </div>
-      <input aria-label="Search products" placeholder="Search products..." value={search} onChange={e=>setSearch(e.target.value)}/>
-      <select aria-label="Stock filter" value={filter} onChange={e=>setFilter(e.target.value)}>
-        <option value="all">All Products</option><option value="low">Low Stock</option><option value="in-stock">In Stock</option>
-      </select>
-      {history && <section className="inventory-section"><h2>{history.item.name} history</h2>
-        <button onClick={()=>setHistory(null)}>Close history</button>
-        {history.items.map(row=><p key={row.version}>v{row.version} {new Date(row.timestamp).toLocaleString()} |
-          {row.type} | {row.name} | {row.before} to {row.after} ({row.delta}) | {row.reason}</p>)}
-        {history.nextBeforeVersion && <button onClick={()=>showHistory(history.item,history.nextBeforeVersion)}>Older</button>}
-      </section>}
-      <section className="inventory-section"><h2>Product Inventory</h2>
-        {visibleProducts.map(item=><div className="inventory-row" key={item.id}>
-          <span className="product-name">{item.name}</span><span>{item.stock} units</span>
-          <span className={item.low?'stock-low':'stock-good'}>{item.low?'Low Stock':'In Stock'}</span>
-          <div className="action-buttons">
-            <button disabled={!item.stock} onClick={()=>move(item,-1)}>Use 1</button>
-            <button disabled={item.stock===Number.MAX_SAFE_INTEGER} onClick={()=>move(item,1)}>Restock +1</button>
-            <button onClick={()=>open(item,'PATCH')}>Edit</button>
-            <button onClick={()=>showHistory(item)}>History</button>
-            <button onClick={()=>open(item,'DELETE')}>Archive</button>
-          </div></div>)}
+      {!panel && notice}
+      <section>
+        <div className="bar"><h2>Inventory Overview</h2>
+          <fieldset disabled={blocked} className="tools">{query}
+            <select aria-label="Stock filter" value={filter} onChange={e=>setFilter(e.target.value)}>
+              <option value="all">All Products</option><option value="low">Low Stock</option>
+              <option value="in-stock">In Stock</option><option value="out">Out of Stock</option>
+            </select>
+            <button className="primary" onClick={()=>open({name:''},'POST')}>＋ Add Product</button>
+          </fieldset>
+        </div>
+        <table aria-label="Inventory"><thead><tr><th>Item Name</th><th>Quantity</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>{visibleProducts.map(item=><InventoryRow key={item.id} {...{item,progress,locked,move,open}}
+            more={row=>{setDraft(row);setPanel('Product actions')}}/>)}</tbody>
+        </table>
+        {!visibleProducts.length && <p>{items.length ? <>No matching products. <button onClick={()=>reset()}>Clear filters</button></>:'No products yet.'}</p>}
+        <footer><span>{visibleProducts.length} of {items.length} products</span>
+          <button onClick={()=>{setSales(s=>s+1);setMessage('Demo sale recorded.')}}>Record sale</button>
+          <button disabled={blocked} onClick={showSettings}>Settings</button>
+        </footer>
       </section>
-    </fieldset>
-    {draft && <div className="modal-overlay"><form className="modal-content" onSubmit={submit}>
-      <h2>{archive?'Archive '+draft.name+'?':draft.id?'Edit Product':'Add Product'}</h2>
-      {notice}
-      <fieldset disabled={locked}>
-        {!archive && <>
-          <label>Product name<input required maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-          <label>Stock<input required inputMode="numeric" value={draft.stock} onChange={e=>setDraft({...draft,stock:e.target.value})}/></label>
-        </>}
-        {draft.method === 'PATCH' && parseQuantity(draft.stock) !== draft.originalStock &&
-          <label>Reason (optional)<input maxLength={120}
-          value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})}/></label>}
-        <button type="submit">{archive?'Confirm archive':'Save'}</button>
-        <button type="button" onClick={()=>{setDraft(null);setError('')}}>Cancel</button>
-      </fieldset></form></div>}
-  </main>
+      <div role="status">{progress ? 'Saving '+progress.name+' · '+progress.remaining+' pending' : message}</div>
+      {panel && <Modal key={panel} title={panel} close={close}>
+        {notice}
+        <fieldset disabled={locked}>
+          {panel==='SmartStock' ? navigation :
+           panel==='Settings' ? <>
+            <label>Low Stock Threshold (saved {settings.threshold})
+              <input inputMode="numeric" value={threshold.text} onChange={e=>setThreshold({...threshold,text:e.target.value})}/></label>
+            {value===null && <p role="alert">Enter a safe whole number from zero.</p>}
+            <button className="primary" disabled={value===null || value===settings.threshold}
+              onClick={()=>save(['settings/inventory','PUT',{threshold:value,expectedVersion:threshold.version,requestId:crypto.randomUUID()}])}>Save threshold</button>
+          </> : panel==='Product actions' ? <>
+            <h3>{draft.name}</h3>
+            <button onClick={()=>showHistory(draft)}>Movement history</button>
+            <button className="danger" onClick={()=>open(draft,'DELETE')}>Archive</button>
+          </> : panel==='Movement history' ? <>
+            <h3>{history.item.name}</h3>
+            {history.items.map(row=><p key={row.version}><strong>v{row.version} · {row.type} · {row.name}</strong>
+              {new Date(row.timestamp).toLocaleString()}<br/>{row.before} → {row.after} ({row.delta}) · {row.reason}</p>)}
+            {history.nextBeforeVersion && <button onClick={()=>showHistory(history.item,history.nextBeforeVersion)}>Older</button>}
+          </> : <form onSubmit={submit}>
+            {archive ? <p>Archive {draft.name}? This removes it from active inventory and totals.</p> : <>
+              <label>Product name<input required maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
+              <label>Stock<input required inputMode="numeric" value={draft.stock} onChange={e=>setDraft({...draft,stock:e.target.value})}/></label>
+            </>}
+            {draft.method==='PATCH' && parseQuantity(draft.stock)!==draft.originalStock &&
+              <label>Reason (optional)<input maxLength={120} value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})}/></label>}
+            <button type="button" onClick={close}>Cancel</button>
+            <button className={archive?'danger':'primary'} type="submit">{archive?'Confirm archive':'Save'}</button>
+          </form>}
+        </fieldset>
+      </Modal>}
+    </main>
+  </>
 }

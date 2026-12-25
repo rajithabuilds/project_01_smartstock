@@ -1,3 +1,4 @@
+import {isolatedStore} from './rehearsal/isolated.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -14,7 +15,7 @@ test('reject unsafe configuration before connecting',async ()=>{
 })
 
 test('standalone MongoDB over loopback HTTP',async t=>{
-  const store = await connect(true)
+  const store = await isolatedStore()
   t.after(()=>store.close())
   assert.match(store.db.databaseName,/^smartstock_test_/)
   let server

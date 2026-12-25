@@ -33,3 +33,8 @@ npm run preview
 The Node test suite exercises the inventory logic in `src/inventory.js`. ESLint checks source quality. Vite builds into `dist/` and preview serves that build locally.
 
 For a browser smoke test, select Low Stock and use one Original Fillet unit. Confirm 104 total units, then restock to 105. Add a zero-stock item and set the threshold to zero. Only the new item should appear. Edit its stock to 2 and confirm the row disappears and the total reaches 107. Record a sale and verify sales reach 51 with inventory unchanged. Reload to restore the sample data.
+
+## Project milestones
+
+- **Phase 2 - Inventory stabilisation (complete).** CEO acceptance passed. [PR #1](https://github.com/rajithabuilds/project_01_smartstock/pull/1) merged into main at 102fd59. All seven scoped fixes, regression tests and setup documentation delivered.
+- **Phase 3 - Local inventory persistence (planning).** Architecture, API, schema and installation approval pending. The current build remains in memory. Sales deductions, ingredient management and authentication implementation are outside this milestone. Use synthetic data only.

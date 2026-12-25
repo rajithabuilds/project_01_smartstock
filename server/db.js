@@ -8,7 +8,7 @@ export async function connect(test = false, env = process.env) {
   if ((env.MONGODB_URI ?? uri) !== uri || (env.PORT ?? '3000') !== '3000' ||
       typeof test !== 'boolean' || (!test && env.NODE_ENV === 'test')) throw Error('Invalid configuration')
   const name = test ? 'smartstock_test_' + randomUUID() : 'smartstock_dev'
-  const client = new MongoClient(uri, { directConnection:true, serverSelectionTimeoutMS:2000, timeoutMS:4000 })
+  const client = new MongoClient(uri, { directConnection:true, serverSelectionTimeoutMS:2000, socketTimeoutMS:4000 })
   const db = client.db(name)
   function guard() {
     if (db.databaseName !== name || (test ? !/^smartstock_test_[a-f0-9-]{36}$/.test(name) : name !== 'smartstock_dev'))

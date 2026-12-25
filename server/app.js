@@ -1,3 +1,4 @@
+import {products, Invalid} from './products.js'
 import express from 'express'
 
 export function app(store) {
@@ -21,8 +22,10 @@ export function app(store) {
     await store.db.command({ping:1})
     res.json({ok:true})
   })
+  products(api,store)
   api.use((req,res) => res.sendStatus(404))
   api.use((error,req,res,next) => {
+    if (error instanceof Invalid) return res.sendStatus(400)
     if (res.headersSent) return next(error)
     res.sendStatus([400,413,415].includes(error.status) ? error.status : 503)
   })

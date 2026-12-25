@@ -11,11 +11,11 @@ npm run seed
 npm run api
 ~~~
 
-In a second terminal run npm run dev. Open http://127.0.0.1:5173 and check http://127.0.0.1:3000/api/health for {"ok":true}. Stop each with Ctrl+C. The explicit seed adds only missing opening events for seed-1 through seed-6 in smartstock_dev. Running it again preserves edits and archives. There is no automatic seed or browser fallback.
+In a second terminal run npm run dev. Open http://127.0.0.1:5173 and check http://127.0.0.1:3000/api/health for ok=true, environment=dev and database=smartstock_dev. Stop each with Ctrl+C. The explicit seed adds only missing opening events for seed-1 through seed-6 in smartstock_dev. Running it again preserves edits and archives. There is no automatic seed or browser fallback.
 
 ## Isolated QA
 
-Leave the development API stopped. Run npm run qa in its place and verify the console prints a unique smartstock_test_ UUID database. Start Vite as above. Stop QA with Ctrl+C for cleanup. An abrupt exit can leave that disposable database behind. Each QA launch creates a new one. Never point tests at an existing database.
+Use separate terminals for `npm run qa` (API on 3001) and `npm run qa:ui` (UI on 5174). Open http://127.0.0.1:5174 and verify the QA heading. Check http://127.0.0.1:3001/api/health for environment qa and the exact database printed by the API. Each port is fixed. A failed start never switches to development. Stop on any startup error. Stop QA with Ctrl+C for cleanup. An abrupt exit can leave that disposable database behind. Each QA launch creates a new one. Never point tests at an existing database.
 
 1. On a fresh QA run expect six products, 105 units, one low item at threshold 10 and 50 sales.
 2. Filter Low Stock and search for FILLET. Use one unit with a reason. Expect 104 globally. Restock one with a reason and inspect History for both changes.
@@ -28,7 +28,7 @@ Run npm test, npm run lint and npm run build. Tests use Node's test runner, real
 
 ## REST contract
 
-Base http://127.0.0.1:3000/api. Send JSON up to 8 KiB. Each write including DELETE requires requestId (fresh UUID per intent, reused for identical retries) and expectedVersion (current integer, zero for creation or initial settings). Retry with the identical path, method and fields. Successful retries return the original snapshot. Fetch again for current state.
+Base http://127.0.0.1:3000/api for development or http://127.0.0.1:3001/api for QA. GET /health first and verify environment and database. Pin the returned database name in X-SmartStock-Database for every subsequent request. Missing or stale identity returns 412. Never transfer a command to a new QA run. Send JSON up to 8 KiB. Each write including DELETE requires requestId (fresh UUID per intent, reused for identical retries) and expectedVersion (current integer, zero for creation or initial settings). Retry with the identical path, method and fields. Successful retries return the original snapshot. Fetch again for current state.
 
 - GET /health pings MongoDB. GET /products lists active snapshots with id, name, stock, archived and version. GET /products/:id returns one.
 - POST /products adds name and stock, returns 201. PATCH /products/:id changes name or stock or both. Include reason for stock changes. DELETE /products/:id archives permanently. Both return 200 with the resulting snapshot.
@@ -39,7 +39,7 @@ Base http://127.0.0.1:3000/api. Send JSON up to 8 KiB. Each write including DELE
 
 ## Architecture and limits
 
-- 3.1 Express startup, guarded MongoDB connection and explicit seed. Optional local .env follows .env.example. Only the exact development URI and port shown are accepted. API and Vite bind IPv4 loopback. Use the numeric address. API checks Host and allows browser origin http://127.0.0.1:5173. Local clients can omit Origin. There is no authentication or protection from other local processes. Keep secrets out of Vite and Git. Never expose these services publicly.
+- 3.1 Express startup, guarded MongoDB connection and explicit seed. Optional local .env follows .env.example. Only the exact development URI and port shown are accepted. API and Vite bind IPv4 loopback. Use the numeric address. API checks Host and allows only the matching browser origin (127.0.0.1 on port 5173 for development or 5174 for QA). Local clients can omit Origin. There is no authentication or protection from other local processes. Keep secrets out of Vite and Git. Never expose these services publicly.
 - 3.2 Each inventoryEvents insert stores productId (UUID or stable seed ID), version, requestId, request signature for API writes, type, name, stock and archived. Unique indexes on (productId ascending, version descending) and requestId arbitrate races. Latest version wins. Archives remain in history.
 - 3.3 Each product event includes before, after, delta, reason and timestamp. Version orders events even if clocks change. One insert atomically records state and history. No cross-product transactions or tamper-proof audit guarantees.
 - 3.4 React reads the API. Settings use reserved stream _settings with threshold, version, request metadata and timestamp. No sales deduction, recipes or user accounts.

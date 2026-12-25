@@ -14,18 +14,21 @@ export async function connect(test = false, env = process.env) {
     if (db.databaseName !== name || (test ? !/^smartstock_test_[a-f0-9-]{36}$/.test(name) : name !== 'smartstock_dev'))
       throw Error('Unsafe database')
   }
+  let initializing = false
+  async function close() {
+    try { if (test && initializing) { guard(); await db.dropDatabase() } }
+    finally { await client.close() }
+  }
   try {
     guard()
     const hello = await db.command({ hello:1 })
     if (hello.setName || hello.msg === 'isdbgrid' || !hello.isWritablePrimary) throw Error('Standalone required')
     const events = db.collection('inventoryEvents')
+    initializing = true
     await events.createIndex({productId:1, version:-1}, {unique:true})
     await events.createIndex({requestId:1}, {unique:true})
-    return { db, events, close: async () => {
-      try { if (test) { guard(); await db.dropDatabase() } }
-      finally { await client.close() }
-    }}
-  } catch (error) { await client.close(); throw error }
+    return {db,events,close}
+  } catch (error) { await close(); throw error }
 }
 
 export async function seed({events}) {

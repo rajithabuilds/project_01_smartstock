@@ -3,21 +3,10 @@ import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard from './components/DashboardCard'
 import './App.css'
 
-async function api(path,method='GET',body) {
-  const response = await fetch('http://127.0.0.1:3000/api/'+path,{
-    method, signal:AbortSignal.timeout(10000),
-    headers:body ? {'Content-Type':'application/json'} : {},
-    body:JSON.stringify(body)
-  })
-  if (!response.ok) {
-    const message = response.status === 409 || response.status === 404 ?
-      'Inventory changed. Reload and review before saving.' :
-      response.status === 400 ? 'Check name, quantity and reason.' : 'Inventory unavailable.'
-    throw Object.assign(new Error(message),{status:response.status})
-  }
-  return response.json()
-}
-const load = () => Promise.all([api('products'),api('settings/inventory')])
+import {client} from './client.js'
+
+const environment = import.meta.env.APP_TARGET
+const {api,load} = client(environment,location.origin)
 
 export default function App() {
   const [data,setData] = useState(null)
@@ -101,7 +90,7 @@ export default function App() {
     setDraft({...item,method,delta,reason:'',stock:String(item.stock ?? '')})
   }
   return <main className="container">
-    <header className="header"><h1>SmartStock</h1><p>Restaurant Inventory Management</p></header>
+    <header className="header"><h1>SmartStock {environment === 'qa' && '(QA)'}</h1><p>Restaurant Inventory Management</p></header>
     <section className="dashboard">
       <DashboardCard title="Total Stock" value={totalStock} description="Units available"/>
       <DashboardCard title="Total Products" value={items.length} description="Active products"/>

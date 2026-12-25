@@ -22,9 +22,10 @@ test('standalone MongoDB over loopback HTTP',async t=>{
   }
   await start()
   t.after(()=>new Promise(resolve=>server.close(resolve)))
+  const database = store.db.databaseName
   const call = (path,method='GET',body,headers={})=>fetch(
     'http://127.0.0.1:'+server.address().port+'/api/'+path,
-    {method,headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)})
+    {method,headers:{'Content-Type':'application/json','X-SmartStock-Database':database,...headers},body:JSON.stringify(body)})
   async function read(path) {
     const result = await call(path)
     assert.equal(result.status,200)
@@ -37,7 +38,13 @@ test('standalone MongoDB over loopback HTTP',async t=>{
   const moves = id+'/movements'
   const settings = 'settings/inventory'
   await t.test('health, origin and payload bounds',async ()=>{
-    assert.deepEqual(await read('health'),{ok:true})
+    assert.deepEqual(await read('health'),{ok:true,environment:'qa',database})
+    const create = cmd(0,{name:'Blocked',stock:1})
+    for (const wrong of ['', 'smartstock_dev','smartstock_test_'+randomUUID()]) {
+      assert.equal(await status(p,'POST',create,{'X-SmartStock-Database':wrong}),412)
+    }
+    assert.equal(await status(p,'POST',create,{Origin:'http://127.0.0.1:5173'}),403)
+    assert.equal(await status(p,'GET',undefined,{Origin:'http://127.0.0.1:5174'}),200)
     assert.equal(await status(p,'GET',undefined,{Origin:'https://example.org'}),403)
     assert.equal(await status(p,'POST',{name:'x'.repeat(9000)}),413)
     assert.equal(await status(p,'POST',cmd(0,{stock:0,name:'X',unknown:true})),400)

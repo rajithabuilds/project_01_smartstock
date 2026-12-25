@@ -184,3 +184,97 @@ test('isolated migration, concurrency, restart and recovery',async t=>{
     await assert.rejects(open(target),Invalid)
   })
 })
+
+test('Phase 4 route variants, reason integrity and Unicode safety',async t=>{
+  const box = await sandbox()
+  t.after(box.close)
+  const db = await box.fresh(), events = db.collection('inventoryEvents')
+  await seed({events})
+  const old = await serve(t,{db,events})
+  const product = 'PrOdUcTs/%73eed-1/', moves = product+'MoVeMeNtS/'
+  const commands = [
+    ['products/','POST',cmd(0,{name:'Caf\u00e9 \ud83c\udf5c',stock:4}),201],
+    [moves,'POST',cmd(1,{delta:-1,reason:' sale '})],
+    [moves,'POST',cmd(2,{delta:-1})],
+    [moves,'POST',cmd(3,{delta:1,reason:'  '})],
+    [product,'PATCH',cmd(4,{name:'New',reason:'ignored'})],
+    [product,'PATCH',cmd(5,{stock:40})],
+    [product,'PATCH',cmd(6,{stock:41,reason:' audit '})],
+    [product,'DELETE',cmd(7)],
+    ['Settings/Inventory/','PUT',cmd(0,{threshold:2})]
+  ]
+  const receipts = []
+  for (const args of commands) receipts.push(await old(...args))
+  const target = await box.fresh()
+  const store = await migrate(db,target)
+  const api = await serve(t,store)
+  await t.test('original signatures replay exactly, including encoded IDs and archived products',async()=>{
+    for (const [i,args] of commands.entries()) assert.deepEqual(await api(...args),receipts[i])
+    await api('products','POST',commands[0][2],409)
+    await api('products/seed-1/movements','POST',commands[1][2],409)
+    assert.equal((await store.read()).next,commands.length+7)
+  })
+
+  async function rejectChange(row,fields) {
+    const empty = await box.fresh()
+    await events.updateOne({_id:row._id},{$set:fields})
+    await assert.rejects(migrate(db,empty),Invalid)
+    assert.deepEqual(await empty.listCollections().toArray(),[])
+    await events.replaceOne({_id:row._id},row)
+  }
+  await t.test('a failed ordered import removes partially written rows and indexes',async()=>{
+    const empty = await box.fresh()
+    const journal = empty.collection('journal')
+    const original = empty.collection.bind(empty)
+    empty.collection = name=>name==='journal' ? journal : original(name)
+    journal.insertMany = async rows=>{
+      await journal.insertOne(rows[0])
+      throw Error('injected partial import')
+    }
+    await assert.rejects(migrate(db,empty),/injected partial import/)
+    assert.deepEqual(await empty.listCollections().toArray(),[])
+    empty.collection = original
+    assert.deepEqual(await (await migrate(db,empty)).read(),await store.read())
+  })
+  await t.test('wrong routes and IDs leave migration target empty',async()=>{
+    const row = await events.findOne({requestId:commands[1][2].requestId})
+    for (const path of ['/api/products/seed-2/movements','/api/products/Seed-1/movements',
+      '/api/products/%2573eed-1/movements','/api/products/%xx/movements',
+      '/api/products/seed-1/movements//','/api/products/seed-1/other']) {
+      const signature = JSON.parse(row.signature)
+      signature[1] = path
+      await rejectChange(row,{signature:JSON.stringify(signature)})
+    }
+  })
+  await t.test('altered reasons fail before publication for every Phase 4 reason form',async()=>{
+    const rows = await events.find({productId:'seed-1'}).sort({version:1}).toArray()
+    assert.deepEqual(rows.map(e=>e.reason),['Opening balance','sale','Use','Restock',
+      'Renamed','Manual stock adjustment','audit','Archived'])
+    rows.push(await events.findOne({requestId:commands[0][2].requestId}))
+    for (const row of rows) await rejectChange(row,{reason:'wrong'})
+  })
+  await t.test('unpaired surrogates are rejected before writes and valid Unicode survives reopen',async()=>{
+    const register = name=>cmd(0,{kind:'register',name,stage:'raw',base:'g',stock:4})
+    const before = await store.read()
+    for (const bad of ['bad\ud800','\udfff']) {
+      await assert.rejects(store.execute(register(bad)),Invalid)
+      await api('products','POST',cmd(0,{name:bad,stock:1}),400)
+      await api('products/seed-2','PATCH',cmd(1,{name:bad}),400)
+      await api('products/seed-2/movements','POST',cmd(1,{delta:1,reason:bad}),400)
+      await api('products/seed-2','PATCH',cmd(1,{name:'Rename',reason:bad}),400)
+    }
+    assert.deepEqual(await (await open(target)).read(),before)
+    const valid = register('M\u0101ori \ud83c\udf72')
+    const result = await store.execute(valid)
+    const reason = cmd(1,{delta:1,reason:'\u98df\ud83c\udf72'})
+    const receipt = await api('products/seed-2/movements','POST',reason)
+    const reopened = await open(target)
+    assert.deepEqual(await reopened.execute(valid),result)
+    assert.deepEqual(await (await serve(t,reopened))('products/seed-2/movements','POST',reason),receipt)
+    assert.equal((await reopened.read()).state.get('seed-2').reason,reason.reason)
+    const row = await events.findOne({requestId:commands[0][2].requestId})
+    const signature = JSON.parse(row.signature)
+    signature[2].find(([k])=>k==='name')[1] = 'bad\ud800'
+    await rejectChange(row,{name:'bad\ufffd',signature:JSON.stringify(signature)})
+  })
+})

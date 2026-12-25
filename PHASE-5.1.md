@@ -60,12 +60,29 @@ There is no caller-supplied URI, source name, restore path or service control.
 Tests stop only their children and remove their temporary directories on exit.
 
 Rollback means stopping the rehearsal and discarding its synthetic output.
-A failed import has no ready marker and must be discarded. Rerun the test
+Validation failures leave an empty target. A caught import failure removes
+the ready marker and journal from the exclusive disposable target. If the
+process or storage fails during cleanup, discard the whole sandbox. Rerun the test
 from scratch. If the runner itself is forcibly interrupted, verify the exact
 child PID and temporary pis51- directory before manual cleanup. Never stop
 the shared service or drop a development database. No Phase 4 rollback or
 data restoration is required. For source rollback, review and revert only
 these local Phase 5.1 commits in reverse order under change control.
+
+## Phase 4 compatibility checks
+
+The rehearsal rejects unpaired UTF-16 surrogates in decoded commands before
+BSON serialization. Valid Unicode, including supplementary characters, must
+survive reopen and replay. Migration checks static route segments without
+case sensitivity, permits one trailing slash and decodes the product ID once
+for an exact case-sensitive comparison. Replay still requires the original
+signature, including its original path spelling.
+
+The importer recomputes opening, archive, rename, use, restock and adjustment
+reasons from the signed body and prior state. Custom movement and adjustment
+reasons are trimmed. Rename-only edits always record Renamed. Seed openings
+must record Opening balance. Tests alter each reason and inject a partial
+ordered write to verify rejection and cleanup.
 
 ## Design and limits
 

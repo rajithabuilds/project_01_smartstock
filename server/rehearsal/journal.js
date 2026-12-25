@@ -24,29 +24,63 @@ function validate(state,e) {
   }
   state.set(e.productId,e)
 }
+// BSON encodes strings as UTF-8. Check decoded values before any lossy conversion.
+function unicode(value) {
+  if (typeof value === 'string') check(value.isWellFormed())
+  else if (value && typeof value === 'object')
+    for (const [key,item] of Object.entries(value)) {
+      check(key.isWellFormed())
+      unicode(item)
+    }
+}
+
+// Match static route segments case-insensitively. Decode only the captured ID,
+// exactly once, and retain the original path in the signed request.
+function verifyPath(path,pattern,id) {
+  check(typeof path === 'string' && !/[?#\r\n]/.test(path))
+  const match = pattern.exec(path)
+  check(match)
+  if (match[1] !== undefined) {
+    let decoded
+    try { decoded = decodeURIComponent(match[1]) }
+    catch { check(false) }
+    check(decoded === id)
+  }
+}
+
 function verifyApi(e,prev,source) {
   if (!e.signature) {
     check(source === 'legacy' && e.requestId === e.productId &&
-      /^seed-\d+$/.test(e.requestId) && e.version === 1 && e.type === 'opening')
+      /^seed-\d+$/.test(e.requestId) && e.version === 1 && e.type === 'opening' && e.reason === 'Opening balance')
     return
   }
   const [method,path,entries] = JSON.parse(e.signature)
   const body = Object.fromEntries(entries)
-  const product = '/api/products/'+e.productId
+  unicode([path,body])
   const routes = new Map([
-    ['opening',['POST','/api/products',['name','stock']]],
-    ['movement',['POST',product+'/movements',['delta','reason']]],
-    ['edit',['PATCH',product,['name','stock','reason']]],
-    ['archive',['DELETE',product,[]]],
-    ['settings',['PUT','/api/settings/inventory',['threshold']]]
+    ['opening',['POST',/^\/api\/products\/?$/i,['name','stock']]],
+    ['movement',['POST',/^\/api\/products\/([^/]+)\/movements\/?$/i,['delta','reason']]],
+    ['edit',['PATCH',/^\/api\/products\/([^/]+)\/?$/i,['name','stock','reason']]],
+    ['archive',['DELETE',/^\/api\/products\/([^/]+)\/?$/i,[]]],
+    ['settings',['PUT',/^\/api\/settings\/inventory\/?$/i,['threshold']]]
   ])
-  const [verb,url,fields] = routes.get(e.type) ?? []
-  check(verb && method === verb && path === url && command({method,path,body},fields) === e.signature &&
+  const [verb,pattern,fields] = routes.get(e.type) ?? []
+  check(verb && method === verb)
+  verifyPath(path,pattern,e.productId)
+  check(command({method,path,body},fields) === e.signature &&
     body.requestId === e.requestId && body.expectedVersion === e.version-1)
   if (e.type === 'settings') return check(e.productId === '_settings' && body.threshold === e.threshold)
   check(e.name === (Object.hasOwn(body,'name') ? label(body.name) : prev?.name))
   if (e.type === 'movement') check(body.delta === e.delta && e.delta !== 0)
   else check(e.stock === (Object.hasOwn(body,'stock') ? body.stock : prev?.stock))
+  const {reason=''} = body
+  check(typeof reason === 'string' && reason.length <= 120)
+  const supplied = reason.trim() ? label(reason) : ''
+  if (e.type === 'edit') check(prev && (e.name !== prev.name || e.stock !== prev.stock))
+  const expected = e.type === 'opening' ? 'Opening balance' : e.type === 'archive' ? 'Archived' :
+    e.stock === e.before ? 'Renamed' :
+    supplied || (e.type === 'edit' ? 'Manual stock adjustment' : e.delta < 0 ? 'Use' : 'Restock')
+  check(e.reason === expected)
   if (source === 'api') check(e.stage === (prev ?? unknown).stage && e.base === (prev ?? unknown).base)
 }
 
@@ -58,6 +92,7 @@ function rebuild(rows) {
     if (row.source === 'domain') {
       const input = JSON.parse(signature.slice(3))
       check(signature.startsWith('v1:') && input.requestId === requestId && uuid.test(requestId))
+      unicode(input)
       const expected = plan(input,state,effects[0].productId)
       check(JSON.stringify(expected) === JSON.stringify(effects.map(e=>{
         const copy = {...e}
@@ -81,16 +116,32 @@ function rebuild(rows) {
   return {state,requests,history,next:rows.length+1}
 }
 
+const importing = new WeakSet()
 async function initialize(db,rows) {
+  guard(db)
+  check(!importing.has(db))
+  importing.add(db)
+  try { return await publish(db,rows) }
+  finally { importing.delete(db) }
+}
+
+async function publish(db,rows) {
   const log = collection(db)
   check(!(await db.listCollections().toArray()).length)
   rebuild(rows)
-  await log.createIndex({requestId:1},{unique:true})
-  if (rows.length) await log.insertMany(rows,{ordered:true})
-  const stored = await log.find().sort({_id:1}).toArray()
-  check(digest(BSON.serialize({rows})) === digest(BSON.serialize({rows:stored})))
-  await db.createCollection('ready')
-  return open(db)
+  try {
+    await log.createIndex({requestId:1},{unique:true})
+    if (rows.length) await log.insertMany(rows,{ordered:true})
+    const stored = await log.find().sort({_id:1}).toArray()
+    check(digest(BSON.serialize({rows})) === digest(BSON.serialize({rows:stored})))
+    await db.createCollection('ready')
+    return await open(db)
+  } catch (error) {
+    // Only the exclusive, verified empty disposable target can reach this block.
+    await db.collection('ready').drop()
+    await log.drop()
+    throw error
+  }
 }
 
 // Source is a frozen synthetic Phase 4 fixture. No in-place writes or cutover.
@@ -148,6 +199,7 @@ export async function open(db) {
         ? Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])) : value)
     check(typeof input?.requestId === 'string' && uuid.test(input.requestId) && signature.length <= 8192)
     const copy = JSON.parse(signature.slice(3))
+    unicode(copy)
     check(copy.requestId === input.requestId)
     const id = randomUUID(), timestamp = new Date()
     return append('domain',copy.requestId,signature,state=>

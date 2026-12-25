@@ -1,24 +1,14 @@
-
+import { addProduct, adjustStock, editProduct, initialProducts, inventoryView, parseQuantity } from "./inventory";
 import { useState } from "react";
 import "./App.css";
 import DashboardCard from "./components/DashboardCard";
 
 function App() {
   const [totalSales, setTotalSales] = useState(50);
-  const [totalStock, setTotalStock] = useState(105);
-  const [products, setProducts] = useState([
-    { id: 1, name: "Orginal Chicken", stock: 30 },
-    { id: 2, name: "Wicked Wings", stock: 20 },
-    { id: 3, name: "Boneless", stock: 15 },
-    { id: 4, name: "Tenders", stock: 18 },
-    { id: 5, name: "Zingers", stock: 12 },
-    { id: 6, name: "Original Fillets", stock: 10 }
-  ])
+  const [products, setProducts] = useState(initialProducts);
   const [lowStockThreshold, setLowStockThreshold] = useState(10);
+  const [thresholdText, setThresholdText] = useState("10");
   const totalProducts = products.length;
-  const lowStockItems = products.filter(
-    product => product.stock <= lowStockThreshold
-  ).length;
   const [newProductName, setNewProductName] = useState("");
   const [newProductStock, setNewProductStock] = useState("");
   const [showAddProduct, setShowAddProduct] = useState(false);
@@ -28,28 +18,14 @@ function App() {
   const [editedProductName, setEditedProductName] = useState("");
   const [editedProductStock, setEditedProductStock] = useState("");
 
+  const { totalStock, lowStockItems, visibleProducts } =
+    inventoryView(products, lowStockThreshold, searchTerm, stockFilter);
 
-  function handleStockUpdate(productId) {
-    setProducts(prevProducts =>
-      prevProducts.map(product =>
-        product.id === productId
-          ? {
-            ...product,
-            stock: Math.max(0, product.stock - 1)
-          }
-          : product
-      )
-    );
-  }
-
-  function handleRestock(productId) {
-    setProducts(prevProducts =>
-      prevProducts.map(product =>
-        product.id === productId
-          ? { ...product, stock: product.stock + 1 }
-          : product
-      )
-    );
+  function changeThreshold(event) {
+    const text = event.target.value;
+    setThresholdText(text);
+    const value = parseQuantity(text);
+    if (value !== null) setLowStockThreshold(value);
   }
 
   function handleEditProduct(product) {
@@ -63,26 +39,13 @@ function App() {
       return;
     }
 
-    if (
-      editedProductStock === "" ||
-      !Number.isInteger(Number(editedProductStock)) ||
-      Number(editedProductStock) < 0
-    ) {
+    const stock = parseQuantity(editedProductStock);
+    if (stock === null) {
       alert("Please enter a valid stock quantity");
       return;
     }
 
-    setProducts(prevProducts =>
-      prevProducts.map(product =>
-        product.id === editingProductId
-          ? {
-            ...product,
-            name: editedProductName.trim(),
-            stock: Number(editedProductStock)
-          }
-          : product
-      )
-    );
+    setProducts(items => editProduct(items, editingProductId, editedProductName.trim(), stock));
 
     setEditingProductId(null);
     setEditedProductName("");
@@ -96,31 +59,17 @@ function App() {
       return;
     }
 
-    if (newProductStock === "" || Number(newProductStock) < 0) {
+    const stock = parseQuantity(newProductStock);
+    if (stock === null) {
       alert("Please enter a valid stock quantity");
-      setNewProductName("");
-      setNewProductStock("");
       return;
     }
 
-    const newProduct = {
-      id: Date.now(),
-      name: newProductName.trim(),
-      stock: Number(newProductStock)
-    };
-
-    setProducts(prevProducts => [...prevProducts, newProduct]);
-
+    setProducts(previous => addProduct(previous, newProductName.trim(), stock));
     setNewProductName("");
     setNewProductStock("");
     setShowAddProduct(false);
   }
-
-
-
-  // function handleAddProduct() {
-  //   setTotalProducts(prev => prev + 1);
-  // }
 
   return (
     <div className="container">
@@ -155,35 +104,9 @@ function App() {
         />
       </section>
 
-
       <button onClick={() => setTotalSales(totalSales + 1)}>
         Record 1 Sale
       </button>
-      <button onClick={handleAddProduct}>
-        Add New Product
-      </button>
-
-      {/* <section className="add-product-section">
-        <h2>Add New Product</h2>
-
-        <input
-          type="text"
-          placeholder="Enter product name"
-          value={newProductName}
-          onChange={(event) => setNewProductName(event.target.value)}
-        />
-
-        <input
-          type="number"
-          placeholder="Enter initial stock"
-          value={newProductStock}
-          onChange={(event) => setNewProductStock(event.target.value)}
-        />
-
-        <button onClick={handleAddProduct}>
-          Add Product
-        </button>
-      </section> */}
       <button
         className="add-product-btn"
         onClick={() => setShowAddProduct(true)}
@@ -191,16 +114,19 @@ function App() {
         + Add New Product
       </button>
       <div className="threshold-setting">
-        <label>Low Stock Threshold:</label>
-
+        <label htmlFor="threshold">Low Stock Threshold:</label>
         <input
-          type="number"
-          min="0"
-          value={lowStockThreshold}
-          onChange={(event) =>
-            setLowStockThreshold(Number(event.target.value))
-          }
+          id="threshold"
+          type="text"
+          inputMode="numeric"
+          value={thresholdText}
+          onChange={changeThreshold}
+          aria-invalid={parseQuantity(thresholdText) === null}
+          onBlur={() => setThresholdText(String(lowStockThreshold))}
         />
+        {parseQuantity(thresholdText) === null && (
+          <span role="alert">Enter a whole number from 0 to {Number.MAX_SAFE_INTEGER}. Current threshold is {lowStockThreshold}.</span>
+        )}
       </div>
 
       {showAddProduct && (
@@ -228,7 +154,8 @@ function App() {
             />
 
             <input
-              type="number"
+              type="text"
+              inputMode="numeric"
               placeholder="Enter initial stock"
               value={newProductStock}
               onChange={(event) => setNewProductStock(event.target.value)}
@@ -273,9 +200,8 @@ function App() {
             />
 
             <input
-              type="number"
-              min="0"
-              step="1"
+              type="text"
+              inputMode="numeric"
               placeholder="Stock quantity"
               value={editedProductStock}
               onChange={(event) =>
@@ -321,21 +247,7 @@ function App() {
             <span>Actions</span>
           </div>
 
-          {products
-            .filter(product =>
-              product.name.toLowerCase().includes(searchTerm.toLowerCase())
-            )
-            .filter(product => {
-              if (stockFilter === "low") {
-                return product.stock <= lowStockThreshold;
-              }
-
-              if (stockFilter === "in-stock") {
-                return product.stock > lowStockThreshold;
-              }
-
-              return true;
-            })
+          {visibleProducts
             .map(product => (
               <div className="inventory-row" key={product.id}>
                 <span className="product-name">{product.name}</span>
@@ -345,15 +257,15 @@ function App() {
                 </span>
 
                 <span className={
-                  product.stock <= lowStockThreshold ? "stock-low" : "stock-good"
+                  product.low ? "stock-low" : "stock-good"
                 }>
-                  {product.stock <= lowStockThreshold ? "Low Stock" : "In Stock"}
+                  {product.low ? "Low Stock" : "In Stock"}
                 </span>
 
                 <div className="action-buttons">
                   <button
                     className="use-stock-btn"
-                    onClick={() => handleStockUpdate(product.id)}
+                    onClick={() => setProducts(items => adjustStock(items, product.id, -1))}
                     disabled={product.stock === 0}
                   >
                     Use 1
@@ -361,7 +273,8 @@ function App() {
 
                   <button
                     className="restock-btn"
-                    onClick={() => handleRestock(product.id)}
+                    onClick={() => setProducts(items => adjustStock(items, product.id, 1))}
+                    disabled={product.stock === Number.MAX_SAFE_INTEGER}
                   >
                     Restock +1
                   </button>

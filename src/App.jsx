@@ -1,3 +1,4 @@
+import {movementRequest,productRequest} from './requests.js'
 import {useState,useEffect} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard from './components/DashboardCard'
@@ -64,21 +65,13 @@ export default function App() {
     } finally { setBusy(false) }
   }
   function move(item,delta) {
-    save(['products/'+item.id+'/movements','POST',{
-      expectedVersion:item.version,requestId:crypto.randomUUID(),delta
-    }])
+    save(movementRequest(item,delta))
   }
   function submit(event) {
     event.preventDefault()
-    const {id,version=0,method,originalStock,name,stock,reason} = draft
-    const path = id ? 'products/'+id : 'products'
-    const body = {expectedVersion:version,requestId:crypto.randomUUID()}
-    if (method !== 'DELETE') {
-      if (parseQuantity(stock) === null || !name.trim()) return setError('Enter a name and safe whole quantity.')
-      Object.assign(body,{name:name.trim(),stock:Number(stock)})
-      if (method === 'PATCH' && body.stock !== originalStock && reason.trim()) body.reason = reason
-    }
-    save([path,method,body])
+    if (draft.method !== 'DELETE' && (parseQuantity(draft.stock) === null || !draft.name.trim()))
+      return setError('Enter a name and safe whole quantity.')
+    save(productRequest(draft))
   }
   async function showHistory(item,cursor) {
     setBusy(true)

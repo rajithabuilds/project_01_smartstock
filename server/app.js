@@ -27,7 +27,7 @@ export function app(store) {
     }
     if (!['GET','HEAD'].includes(req.method) && !req.is('application/json')) return res.sendStatus(415)
     res.set('X-SmartStock-Database',database)
-    res.set('Access-Control-Expose-Headers','X-SmartStock-Database')
+    res.set('Access-Control-Expose-Headers','X-SmartStock-Database, X-SmartStock-Audit')
     next()
   })
   api.use(express.json({limit:'8kb', inflate:false}))

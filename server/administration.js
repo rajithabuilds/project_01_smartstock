@@ -1,5 +1,7 @@
+import {hoursError} from '../hours.js'
 import {randomUUID} from 'node:crypto'
-import {matches,audit,credentials,fields,profile,requireRight,username,view} from './auth.js'
+import {entry,publish,durable,activityFor} from './audit.js'
+import {matches,credentials,fields,profile,requireRight,username,view} from './auth.js'
 import {check,label,quantity} from './products.js'
 import {can,days} from '../access.js'
 
@@ -13,13 +15,8 @@ const manager = requireRight('manageStaff')
 function restaurant(body) {
   fields(body,['name','address','phone','timezone','hours','version'])
   const {hours,timezone,version} = body
-  check(quantity(version) && version<Number.MAX_SAFE_INTEGER && Array.isArray(hours) && hours.length===days.length)
+  check(quantity(version) && version<Number.MAX_SAFE_INTEGER && !hoursError(hours))
   check(typeof timezone==='string' && Intl.supportedValuesOf('timeZone').includes(timezone))
-  const time = value=>typeof value==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
-  for (const interval of hours) {
-    if (interval===null) continue
-    check(Array.isArray(interval) && interval.length===2 && interval.every(time) && interval[0]<interval[1])
-  }
   return {name:label(body.name),address:label(body.address),phone:label(body.phone),timezone,hours,version:version+1}
 }
 
@@ -33,11 +30,13 @@ export function administration(api,{db,events}) {
   api.post('/api/staff',manager,async(req,res)=>{
     fields(req.body,['username','name','role','permissions','active','password'])
     const user = {_id:username(req.body.username),...profile(req.body),version:1}
+    check(user._id!=='anonymous')
     if (user.role==='manager' && actor(req)!=='manager') return res.sendStatus(403)
     Object.assign(user,await credentials(req.body.password))
-    try { await users.insertOne(user) }
+    const event = entry(actor(req),'Created '+user.role,user._id)
+    try { await users.insertOne({...user,pendingAudit:[event]},durable) }
     catch (error) { if (error.code===11000) return res.sendStatus(409); throw error }
-    await audit(db,actor(req),'Created '+user.role,user._id)
+    await publish(db,users,user._id,event,res)
     res.status(201).json(view(user))
   })
   api.put('/api/staff/:employee',manager,async(req,res)=>{
@@ -51,10 +50,12 @@ export function administration(api,{db,events}) {
     if (id===actor(req) || id==='manager' ||
         (actor(req)!=='manager' && [old.role,change.role].includes('manager'))) return res.sendStatus(403)
     if (password!==undefined) Object.assign(change,await credentials(password))
-    const updated = await users.findOneAndUpdate({_id:id,version},{$set:change,$inc:{version:1}},{returnDocument:'after'})
-    if (!updated) return res.sendStatus(409)
-    await audit(db,actor(req),[updated.active?'Updated':'Disabled',updated.role,...updated.permissions,
+    const event = entry(actor(req),[change.active?'Updated':'Disabled',change.role,...change.permissions,
       ...(password ? ['password reset']:[])].join(' '),id)
+    const updated = await users.findOneAndUpdate({_id:id,version},
+      {$set:change,$inc:{version:1},$push:{pendingAudit:event}},{...durable,returnDocument:'after'})
+    if (!updated) return res.sendStatus(409)
+    await publish(db,users,id,event,res)
     res.json(view(updated))
   })
   api.post('/api/password',async(req,res)=>{
@@ -62,30 +63,32 @@ export function administration(api,{db,events}) {
     const user = await users.findOne({_id:actor(req),version:req.employee.version})
     if (!await matches(user,req.body.current)) return res.sendStatus(403)
     const update = await credentials(req.body.password)
+    const event = entry(actor(req),'Changed password')
     const result = await users.updateOne({_id:actor(req),version:req.employee.version},
-      {$set:update,$inc:{version:1}})
+      {$set:update,$inc:{version:1},$push:{pendingAudit:event}},durable)
     if (!result.modifiedCount) return res.sendStatus(409)
-    await audit(db,actor(req),'Changed password')
+    await publish(db,users,actor(req),event,res)
     res.json({ok:true})
   })
   api.get('/api/restaurant',async(req,res)=>{
-    const value = await settings.findOne({_id:'site'},{projection:{_id:0}})
+    const value = await settings.findOne({_id:'site'},{projection:{_id:0,pendingAudit:0}})
     res.json(value ?? {name:'',address:'',phone:'',timezone:'Pacific/Auckland',version:0,
       hours:days.map(()=>null)})
   })
   api.put('/api/restaurant',requireRight('restaurant'),async(req,res)=>{
     const value = restaurant(req.body)
+    const event = entry(actor(req),'Updated restaurant','v'+value.version)
     try {
-      const result = await settings.replaceOne({_id:'site',version:req.body.version},{_id:'site',...value},
-        {upsert:req.body.version===0})
+      const result = await settings.updateOne({_id:'site',version:req.body.version},
+        {$set:value,$push:{pendingAudit:event}},{...durable,upsert:req.body.version===0})
       if (!result.matchedCount && !result.upsertedCount) return res.sendStatus(409)
     } catch (error) { if (error.code===11000) return res.sendStatus(409); throw error }
-    await audit(db,actor(req),'Updated restaurant','v'+value.version)
+    await publish(db,settings,'site',event,res)
     res.json(value)
   })
   api.get('/api/activity',async(req,res)=>{
     const filter = can(req.employee,'audit') ? {} : {actor:actor(req)}
-    const log = await db.collection('activity').find(filter).sort({timestamp:-1}).limit(100).toArray()
+    const log = await activityFor(db,actor(req),can(req.employee,'audit'))
     const changes = await db.collection('inventoryEvents').find({...filter,actor:filter.actor ?? {$exists:true}},
       {projection:{actor:1,approvedBy:1,type:1,name:1,version:1,delta:1,threshold:1,timestamp:1}})
       .sort({timestamp:-1}).limit(100).toArray()
@@ -99,13 +102,14 @@ export function administration(api,{db,events}) {
     if (!item || item.archived || item.version!==version) return res.sendStatus(409)
     const row = {_id:randomUUID(),actor:actor(req),employeeVersion:req.employee.version,
       productId,version,name:item.name,stock:item.stock,status:'pending',expires:new Date(Date.now()+900000)}
-    await approvals.insertOne(row)
-    await audit(db,actor(req),'Requested archive',item.name)
+    const event = entry(actor(req),'Requested archive',item.name)
+    await approvals.insertOne({...row,pendingAudit:[event]},durable)
+    await publish(db,approvals,row._id,event,res)
     res.status(201).json(row)
   })
   api.get('/api/approvals',async(req,res)=>{
     const filter = req.employee.role==='manager'?{}:{actor:actor(req),employeeVersion:req.employee.version}
-    const rows = await approvals.find({...filter,expires:{$gt:new Date()}}).sort({expires:-1}).toArray()
+    const rows = await approvals.find({...filter,expires:{$gt:new Date()}},{projection:{pendingAudit:0}}).sort({expires:-1}).toArray()
     for (const row of rows) {
       const item = await events.findOne({productId:row.productId},{sort:{version:-1}})
       if (item?.version!==row.version) row.status = item?.type==='archive' && item.requestId===row._id && item.actor===row.actor?'completed':'stale'
@@ -121,10 +125,11 @@ export function administration(api,{db,events}) {
     const requester = await users.findOne({_id:row.actor,active:true,version:row.employeeVersion})
     const item = await events.findOne({productId:row.productId},{sort:{version:-1}})
     if (!requester || item?.version!==row.version) return res.sendStatus(409)
+    const event = entry(actor(req),decision+' archive for '+row.actor,row.name)
     const result = await approvals.updateOne({_id:row._id,status:'pending',expires:{$gt:new Date()}},
-      {$set:{status:decision,manager:actor(req),managerVersion:req.employee.version}})
+      {$set:{status:decision,manager:actor(req),managerVersion:req.employee.version},$push:{pendingAudit:event}},durable)
     if (!result.modifiedCount) return res.sendStatus(409)
-    await audit(db,actor(req),decision+' archive for '+row.actor,row.name)
+    await publish(db,approvals,row._id,event,res)
     res.json({ok:true})
   })
 }

@@ -6,6 +6,8 @@ import {isolatedStore} from './rehearsal/isolated.js'
 import {setup} from './setup.js'
 import {PassThrough} from 'node:stream'
 import {client} from '../src/client.js'
+import {reconcile} from './audit.js'
+import {hoursError} from '../hours.js'
 import {bootstrap} from './auth.js'
 import {seed} from './db.js'
 import {app} from './app.js'
@@ -19,11 +21,12 @@ test('staff access against disposable standalone',async t=>{
   await once(server,'listening')
   t.after(()=>new Promise(done=>server.close(done)))
   const base = 'http://127.0.0.1:'+server.address().port+'/api/'
-  async function call(token,path,method='GET',body,status=200) {
+  async function call(token,path,method='GET',body,status=200,auditStatus) {
     const headers = {'Content-Type':'application/json','X-SmartStock-Database':db.databaseName}
     if (token) headers.Authorization='Bearer '+token
     const result = await fetch(base+path,{method,headers,body:JSON.stringify(body)})
     assert.equal(result.status,status,method+' '+path+' returned '+result.status)
+    if (auditStatus) assert.equal(result.headers.get('X-SmartStock-Audit'),auditStatus)
     if (result.ok) return result.json()
   }
   const secret = randomUUID(), password = randomUUID()
@@ -63,6 +66,61 @@ test('staff access against disposable standalone',async t=>{
     assert.ok(!JSON.stringify(records).includes(password))
     await call(manager,'staff/manager','PUT',{...person,active:false,version:1},403)
     staff = await login('case',password)
+  })
+  await t.test('system and legacy failures stay out of personal activity',async()=>{
+    await call(manager,'staff','POST',{...person,username:'AnOnYmOuS',password},400)
+    const users = db.collection('employees')
+    const legacy = await users.findOne({_id:'case'})
+    await users.insertOne({...legacy,_id:'anonymous'})
+    const account = await login('Anonymous',password)
+    await db.collection('activity').insertOne({actor:'anonymous',action:'Login failed',target:'old-user',timestamp:new Date()})
+    await call(null,'login','POST',{username:'other-user',password},401)
+    const own = await call(account,'activity')
+    assert.ok(own.some(row=>row.action==='Login' && row.actor==='anonymous'))
+    assert.ok(own.every(row=>row.actorType==='employee' && row.actor==='anonymous' && row.action!=='Login failed'))
+    const personal = await call(staff,'activity')
+    assert.ok(personal.every(row=>row.actor==='case'))
+    const team = await call(manager,'activity')
+    for (const target of ['other-user','old-user']) {
+      assert.ok(team.some(row=>row.action==='Login failed' && row.target===target &&
+        row.actorType==='system' && row.actor===null))
+    }
+  })
+  await t.test('committed staff writes survive audit failure, lost acknowledgement and concurrent retries',async t=>{
+    const collection = db.collection.bind(db)
+    const activity = collection('activity')
+    const users = collection('employees')
+    const insert = activity.insertOne.bind(activity)
+    let mode = 'offline'
+    t.mock.method(db,'collection',(name,...args)=>name==='activity'?activity:collection(name,...args))
+    t.mock.method(activity,'insertOne',async(...args)=>{
+      if (mode==='offline') throw Error('simulated write outage')
+      const result = await insert(...args)
+      if (mode==='lost') throw Error('simulated lost acknowledgement')
+      return result
+    })
+    const body = {...person,username:'queued',password}
+    const created = await call(manager,'staff','POST',body,201,'pending')
+    assert.equal(created.username,'queued')
+    assert.ok(!('pendingAudit' in created))
+    await call(manager,'staff','POST',body,409)
+    await call(manager,'staff/queued','PUT',{...person,version:1,active:false})
+    const doc = await users.findOne({_id:'queued'})
+    assert.equal(doc.pendingAudit.length,2)
+    assert.ok(!JSON.stringify(doc.pendingAudit).includes(password))
+    assert.equal(await activity.countDocuments({target:'queued'}),0)
+    const visible = async token=>(await call(token,'activity')).filter(row=>row.target==='queued')
+    assert.equal((await visible(manager)).length,2)
+    assert.equal((await visible(staff)).length,0)
+    mode='lost'
+    assert.equal((await visible(manager)).length,2)
+    assert.equal(await activity.countDocuments({target:'queued'}),2)
+    mode='healthy'
+    await Promise.all([reconcile(db),reconcile(db)])
+    await reconcile(db)
+    assert.deepEqual((await users.findOne({_id:'queued'})).pendingAudit,[])
+    assert.equal(await activity.countDocuments({target:'queued'}),2)
+    assert.equal((await visible(manager)).length,2)
   })
   await t.test('browser client authenticates against pinned QA and clears a revoked session',async()=>{
     const origin='http://127.0.0.1:5174'
@@ -131,6 +189,9 @@ test('staff access against disposable standalone',async t=>{
     const site = {name:'Demo',address:'1 Sample Road',phone:'000',timezone:'Pacific/Auckland',
       hours:Array(7).fill(['09:00','17:00']),version:0}
     site.hours[6]=null
+    assert.equal(hoursError(site.hours),'')
+    assert.match(hoursError([null,['17:00','09:00'],...site.hours.slice(2)]),/^Tuesday: closing time/)
+    assert.match(hoursError([['','09:00'],...site.hours.slice(1)]),/^Monday: enter both/)
     await call(manager,'restaurant','PUT',{...site,hours:Array(7).fill(['19:00','06:00'])},400)
     await call(manager,'restaurant','PUT',{...site,timezone:'Unknown'},400)
     await call(manager,'restaurant','PUT',site)

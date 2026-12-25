@@ -1,3 +1,4 @@
+import {entry,publish,durable} from './audit.js'
 import {Buffer} from 'node:buffer'
 import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto'
 import {promisify} from 'node:util'
@@ -39,16 +40,17 @@ export function view({_id:username,name,role,permissions,active,version}) {
   return {username,name,role,permissions,active,version}
 }
 export function audit(db,actor,action,target='') {
-  return db.collection('activity').insertOne({actor,action,target,timestamp:new Date()})
+  return db.collection('activity').insertOne(entry(actor,action,target),durable)
 }
 
 // Local startup only. A fixed primary key prevents competing first managers.
 export async function bootstrap(db,password) {
   const users = db.collection('employees')
   if (await users.findOne({})) throw Error('Already configured')
-  await users.insertOne({_id:'manager',name:'First manager',role:'manager',permissions:[],
-    active:true,version:1,...await credentials(password)})
-  await audit(db,'manager','Initial setup')
+  const event = entry('manager','Initial setup')
+  await users.insertOne({pendingAudit:[event],_id:'manager',name:'First manager',role:'manager',permissions:[],
+    active:true,version:1,...await credentials(password)},durable)
+  await publish(db,users,'manager',event)
 }
 
 export function authentication(api,{db}) {
@@ -66,7 +68,7 @@ export function authentication(api,{db}) {
     try {
       const user = await users.findOne({_id:id})
       if (!await matches(user,password)) {
-        await audit(db,'anonymous','Login failed',id)
+        await audit(db,null,'Login failed',id)
         return res.sendStatus(401)
       }
       const token = randomBytes(32).toString('hex')

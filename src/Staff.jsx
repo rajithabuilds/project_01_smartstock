@@ -1,3 +1,4 @@
+import {hoursError} from '../hours.js'
 import {useEffect,useState} from 'react'
 import {can,days,permissions} from '../access.js'
 
@@ -13,7 +14,7 @@ function useResource(api,path) {
   return {...(state.path===path?state:{}),reload:()=>refresh(n=>n+1)}
 }
 function failure(e) {
-  return e.status===400 ? 'Check all fields, password length and opening times.' :
+  return e.status===400 ? 'Check the employee details and password length.' :
     e.status===409 ? 'Already used or changed. Refresh and review.' :
     e.status===403 ? 'Permission denied.' : 'Save unconfirmed. Refresh before trying again.'
 }
@@ -26,14 +27,26 @@ export function Restaurant({api,user}) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const hours = days.map(day=>form.has(day)?null:[form.get(day+'Start'),form.get(day+'End')])
+    const issue = hoursError(hours)
+    if (issue) {
+      const day = days.find(name=>issue.startsWith(name+':'))
+      const input = event.currentTarget.elements.namedItem(day+'End')
+      input?.setCustomValidity(issue)
+      input?.reportValidity()
+      input?.setCustomValidity('')
+      return setMessage(issue)
+    }
     const body = {hours,version:data.version}
     for (const key of ['name','address','phone','timezone']) body[key]=form.get(key)
+    for (const key of ['name','address','phone']) {
+      if (!body[key].trim()) return setMessage('Enter the restaurant '+key+'.')
+    }
     setBusy(true)
     try {
       await api('restaurant','PUT',body)
       setMessage('Restaurant settings saved.')
       reload()
-    } catch (e) { setMessage(failure(e)) }
+    } catch (e) { setMessage(e.status===400?'Check restaurant details and time zone.':failure(e)) }
     finally {setBusy(false)}
   }
   if (!data) return <p>{error || 'Loading restaurant...'}</p>
@@ -65,13 +78,19 @@ function Employee({item,user,commit,cancel}) {
     const form = new FormData(event.currentTarget)
     const body = {name:form.get('name'),role,permissions:form.getAll('permissions'),active:form.has('active')}
     if (form.get('password')) body.password=form.get('password')
+    if (!item.username && form.get('username').toLowerCase()==='anonymous') {
+      const input = event.currentTarget.elements.username
+      input.setCustomValidity('This username is reserved. Choose another.')
+      input.reportValidity()
+      return
+    }
     if (item.username) commit('staff/'+item.username,'PUT',{...body,version:item.version})
     else commit('staff','POST',{...body,username:form.get('username')})
   }
   return <form onSubmit={submit}>
     <h3>{item.username || 'New employee'}</h3>
     {!item.username && <label>Username (3-40 letters, digits, dot, dash or underscore)
-      <input name="username" pattern="[A-Za-z0-9._\-]{3,40}" required/></label>}
+      <input name="username" onInput={e=>e.target.setCustomValidity('')} pattern="[A-Za-z0-9._\-]{3,40}" required/></label>}
     <label>Display name<input name="name" defaultValue={item.name} required maxLength={120}/></label>
     <label>{item.username?'Reset password (optional)':'Password'} · 12-128 characters
       <input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required={!item.username}/></label>
@@ -137,7 +156,7 @@ export function Staff({api,user,save,clear}) {
       </p>)}
     </>}
     {tab==='activity' && <><small>{can(user,'audit')?'Team':'My'} activity · latest 100</small>
-      {data?.map(row=><p key={row._id}><strong>{row.actor} · {row.action ?? row.type}</strong>
+      {data?.map(row=><p key={row._id}><strong>{row.actorType==='system'?'System':row.actor} · {row.action ?? row.type}</strong>
         {row.target ?? row.name ?? row.threshold} {row.delta!==undefined && ' · change '+row.delta}
         {row.approvedBy && ' · approved by '+row.approvedBy}<br/>{new Date(row.timestamp).toLocaleString()}</p>)}</>}
     {tab==='me' && <form onSubmit={event=>{

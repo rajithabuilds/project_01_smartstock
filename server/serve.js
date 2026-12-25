@@ -1,3 +1,4 @@
+import {reconcile} from './audit.js'
 import {setup} from './setup.js'
 import process from 'node:process'
 import {once} from 'node:events'
@@ -22,6 +23,7 @@ export async function serve(mode) {
     store = await connect(mode === 'qa')
     if (databaseMode(store.db.databaseName) !== mode) throw Error('Wrong database')
     await setup(store.db)
+    await reconcile(store.db)
     if (mode === 'qa') await seed(store)
     server = app(store).listen(port,'127.0.0.1')
     await once(server,'listening')

@@ -4,6 +4,7 @@ import {useState,useEffect,useLayoutEffect,useRef} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard,{Navigation,Icon,Modal,InventoryRow} from './components/DashboardCard'
 import {can} from '../access.js'
+import Sales from './Sales.jsx'
 import Preparation from './Preparation.jsx'
 import Planner from './Planner.jsx'
 import {Staff,Restaurant} from './Staff.jsx'
@@ -18,7 +19,6 @@ export default function App({connection,user,logout,clear}) {
   const {api,load} = connection
   const journal = () => mutations(connection,localStorage,navigator.locks)
   const [data,setData] = useState(null)
-  const [sales,setSales] = useState(50)
   const [search,setSearch] = useState('')
   const [filter,setFilter] = useState('all')
   const [draft,setDraft] = useState(null)
@@ -106,7 +106,8 @@ export default function App({connection,user,logout,clear}) {
     setMessage('')
     try {
       const result=await journal().save(request)
-      finish(result,request[0]==='batches' && result.confirmed ? 'Batch recorded.' : '')
+      const messages={batches:'Batch recorded.',sales:'Sale recorded.'}
+      finish(result,result.confirmed ? messages[request[0]] ?? '' : '')
     }
     catch { finish({failed:true}) }
     finally { setBusy(false) }
@@ -139,12 +140,12 @@ export default function App({connection,user,logout,clear}) {
     finally { setBusy(false) }
   }
   const notice = error && <div role="alert">{error}
-    {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold ?? pending[2].actual} | {pending[2].requestId}</p>}
+    {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold ?? pending[2].actual ?? pending[2].items?.map(i=>i.count+" x "+i.menuId).join(", ")} | {pending[2].requestId}</p>}
     {pending && <button ref={retryButton} type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>
   if (!data) return <main><button onClick={logout}>Sign out</button>{notice || 'Loading inventory…'}</main>
-  const [items,settings] = data
+  const [items,settings,sales] = data
   const value = parseQuantity(threshold?.text ?? '')
   const {totalStock,lowStockItems,visibleProducts} = inventoryView(items,settings.threshold,search,filter)
   const locked = busy || !!pending
@@ -183,7 +184,7 @@ export default function App({connection,user,logout,clear}) {
         <DashboardCard icon="grid" title="Total Products" value={items.length}>Active products</DashboardCard>
         <DashboardCard icon="low" title="Low Stock Items" value={lowStockItems}>At or below {settings.threshold} units</DashboardCard>
         <DashboardCard icon="out" title="Out of Stock Items" value={items.filter(i=>!i.stock).length}>Products at zero</DashboardCard>
-        <DashboardCard icon="sale" title="Total Sales" value={sales}>Demo · resets on reload</DashboardCard>
+        <DashboardCard icon="sale" title="Total Sales" value={sales.units}>Menu units sold · all time</DashboardCard>
       </div>
       {!panel && notice}
       <section>
@@ -202,7 +203,7 @@ export default function App({connection,user,logout,clear}) {
         </table>
         {!visibleProducts.length && <p>{items.length ? <>No matching products. <button onClick={()=>reset()}>Clear filters</button></>:'No products yet.'}</p>}
         <footer><span>{visibleProducts.length} of {items.length} products</span>
-          <button onClick={()=>{setSales(s=>s+1);setMessage('Demo sale recorded.')}}>Record sale</button>
+          <button disabled={blocked} onClick={()=>setPanel('Sales Management')}>{can(user,'sell')?'Record sale':'Sales history'}</button>
           <button disabled={busy || !!progress} onClick={logout}>Sign out - {user.username}</button>
           <button disabled={blocked} onClick={showSettings}>Settings</button>
         </footer>
@@ -212,6 +213,7 @@ export default function App({connection,user,logout,clear}) {
         {notice}
         <fieldset disabled={locked}>
           {panel==='SmartStock' ? navigation :
+           panel==='Sales Management' ? <Sales {...{api,user,save}}/> :
            panel==='Preparation' ? <Preparation {...{api,user,save}}/> :
            ['Menu Planner','Recipe Management'].includes(panel) ? <Planner {...{api,user,panel}}/> :
            panel==='Staff Management' ? <Staff {...{api,user,save,clear}}/> :

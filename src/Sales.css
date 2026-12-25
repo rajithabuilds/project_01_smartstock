@@ -1,0 +1,10 @@
+.sales .sale-item { padding:10px; background:#f4f8f8; border-radius:10px; margin-bottom:10px }
+.sales .sale-item legend { font-weight:600; color:#006e70 }
+.sales .sale-item label,.sales .sale-item input,.sales .sale-item select { margin:4px 0 10px; max-width:100% }
+.sales .sale-line { display:flex; flex-wrap:wrap; gap:6px; justify-content:space-between; padding:8px 0 }
+.sales .sale-line b { color:#006e70; font-variant-numeric:tabular-nums }
+.sales .primary { margin:14px 0; width:100% }
+.sales button,.sales select,.sales input { min-height:44px }
+.sales details { border-top:1px solid #d8dfe0; padding-bottom:6px }
+.sales summary { padding:12px 0; cursor:pointer; font-weight:600 }
+.sales small { display:block; margin:6px 0 }

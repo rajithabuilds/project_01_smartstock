@@ -19,7 +19,9 @@ export function client(environment,origin,send=fetch,session=null) {
       throw Error('Unverified save response')
     if (!response.ok) {
       if (response.status===401 && session) session.expired()
-      const message = path==='batches' && response.status===422 ? 'Insufficient raw stock or cooked quantity exceeds the limit.' :
+      const message = path==='sales' && response.status===422 ? 'Insufficient stock. Reopen Sales Management to check quantities.' :
+        path==='sales' && response.status===400 ? 'Check the menu items, recipe links and quantities.' :
+        path==='batches' && response.status===422 ? 'Insufficient raw stock or cooked quantity exceeds the limit.' :
         path==='batches' && response.status===400 ? 'Check the batch quantities, units and ingredient links.' :
         response.status===401 ? 'Sign in again or check your credentials.' :
         response.status===403 ? 'You do not have permission for this action.' :
@@ -31,6 +33,10 @@ export function client(environment,origin,send=fetch,session=null) {
       throw Object.assign(new Error(message),{status:response.status})
     }
     const result = await response.json()
+    if (path==='sales' && body && (result?.id!==body.requestId || result.catalogVersion!==body.expectedVersion ||
+        !Array.isArray(result.sold) || result.sold.length!==body.items.length ||
+        body.items.some((item,i)=>result.sold[i]?.menuId!==item.menuId || result.sold[i]?.count!==item.count)))
+      throw Error('Unexpected sales receipt')
     if (body && path==='batches' && (result?.id!==body.requestId || result.recipeId!==body.recipeId ||
         result.outputId!==body.outputId || result.actual!==body.actual || result.portions!==body.portions))
       throw Error('Unexpected preparation receipt')
@@ -50,7 +56,7 @@ export function client(environment,origin,send=fetch,session=null) {
   }
   async function load() {
     await verify()
-    return Promise.all([api('products'),api('settings/inventory')])
+    return Promise.all([api('products'),api('settings/inventory'),api('sales/summary')])
   }
   return {api,load,verify,scope:()=> {
     if (!database) throw Error('Unverified database')

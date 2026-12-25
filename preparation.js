@@ -1,8 +1,8 @@
 import {amount,compatible} from './planning.js'
 
 export const baseUnit=unit=>unit==='each'?'pieces':compatible(unit,'g')?'g':'mL'
-const factor=unit=>['kg','L'].includes(unit)?1000n:1n
-const milli=n=>BigInt(Math.round(n*1000))
+export const factor=unit=>['kg','L'].includes(unit)?1000n:1n
+export const milli=n=>BigInt(Math.round(n*1000))
 export const presets=[1,2,4]
 
 // Divide only after scaling. A preview must never round a stock withdrawal.

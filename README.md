@@ -1,40 +1,46 @@
-# SmartStock
+# SmartStock | PIS-001
 
-SmartStock is a React and Vite restaurant inventory demo. It starts with six sample products, 105 units, a low stock threshold of 10 and 50 recorded sales. Each page load restores those values. All state lives in memory. Use sample data only.
+Local restaurant inventory demo for synthetic data only. Phase 2 stabilisation was accepted in PR #1. Phase 3 is ready for independent review.
 
-## Run locally
+## CEO startup
 
-Use Node.js 24 LTS and npm. From the repository root, run the following commands and open the local URL Vite prints.
+Use Node 24 LTS and npm with an existing standalone MongoDB listening only on 127.0.0.1:27017. From the project folder, install locked dependencies once with npm ci on a fresh checkout. For development run
 
-```sh
-npm ci
-npm run dev
-```
+~~~sh
+npm run seed
+npm run api
+~~~
 
-## Inventory rules
+In a second terminal run npm run dev. Open http://127.0.0.1:5173 and check http://127.0.0.1:3000/api/health for {"ok":true}. Stop each with Ctrl+C. The explicit seed adds only missing opening events for seed-1 through seed-6 in smartstock_dev. Running it again preserves edits and archives. There is no automatic seed or browser fallback.
 
-- Use **+ Add New Product** to open the form. Names must contain a non-space character. Products with identical names have separate IDs.
-- Enter stock and thresholds as decimal digits from 0 through 9007199254740991. Invalid threshold text leaves the last valid threshold active. Leaving the field restores that value.
-- **Use 1** and **Restock +1** stop at the quantity limits. **Edit** changes a single product.
-- Low Stock includes quantities equal to the threshold. At zero, only empty products qualify. Search ignores case and combines with the selected stock filter.
-- Dashboard counts and totals cover the full inventory, including hidden rows. **Record 1 Sale** increments the independent sales counter.
+## Isolated QA
 
-## Verification
+Leave the development API stopped. Run npm run qa in its place and verify the console prints a unique smartstock_test_ UUID database. Start Vite as above. Stop QA with Ctrl+C for cleanup. An abrupt exit can leave that disposable database behind. Each QA launch creates a new one. Never point tests at an existing database.
 
-Run each command from the project root.
+1. On a fresh QA run expect six products, 105 units, one low item at threshold 10 and 50 sales.
+2. Filter Low Stock and search for FILLET. Use one unit with a reason. Expect 104 globally. Restock one with a reason and inspect History for both changes.
+3. Clear search, add a zero-stock sample and explicitly save threshold 0. Only the sample should match Low Stock. Edit it to 2 with a reason. Expect 107 total and no low rows.
+4. Record a sale. Expect 51 and no stock change. Reload. Expect 50 sales, 107 units and saved threshold 0. Sales are independent and in memory.
+5. Open the same edit in two windows. Save in one, then the other. Expect a conflict and reload prompt. Archive the sample and verify it stays absent after refresh. History remains accessible by ID through the API.
+6. Stop the QA API and reload. Expect an error without sample values. Never restart shared MongoDB for testing.
 
-```sh
-npm test
-npm run lint
-npm run build
-npm run preview
-```
+Run npm test, npm run lint and npm run build. Tests use Node's test runner, real loopback HTTP on an ephemeral port and a fresh UUID database with guarded cleanup. They simulate database read failure and restart the HTTP listener. Browser behaviour requires the manual checks above. npm run preview uses the same UI address after stopping Vite.
 
-The Node test suite exercises the inventory logic in `src/inventory.js`. ESLint checks source quality. Vite builds into `dist/` and preview serves that build locally.
+## REST contract
 
-For a browser smoke test, select Low Stock and use one Original Fillet unit. Confirm 104 total units, then restock to 105. Add a zero-stock item and set the threshold to zero. Only the new item should appear. Edit its stock to 2 and confirm the row disappears and the total reaches 107. Record a sale and verify sales reach 51 with inventory unchanged. Reload to restore the sample data.
+Base http://127.0.0.1:3000/api. Send JSON up to 8 KiB. Each write including DELETE requires requestId (fresh UUID per intent, reused for identical retries) and expectedVersion (current integer, zero for creation or initial settings). Retry with the identical path, method and fields. Successful retries return the original snapshot. Fetch again for current state.
 
-## Project milestones
+- GET /health pings MongoDB. GET /products lists active snapshots with id, name, stock, archived and version. GET /products/:id returns one.
+- POST /products adds name and stock, returns 201. PATCH /products/:id changes name or stock or both. Include reason for stock changes. DELETE /products/:id archives permanently. Both return 200 with the resulting snapshot.
+- POST /products/:id/movements adds signed nonzero integer delta and required reason. Returns the updated snapshot. GET the same path for all events including opening, edits and archive, newest first. Use ?limit=20 (1 to 100) and pass nextBeforeVersion as beforeVersion until null. Response contains items and nextBeforeVersion.
+- GET /settings/inventory returns threshold and version, initially 10 and 0. PUT adds threshold to the write fields. Zero is allowed. Low means stock less than or equal to the saved threshold.
+- Names and reasons are trimmed, nonblank, up to 120 characters without control characters. Quantities are safe whole numbers from 0 through 9007199254740991. JSON numbers use JavaScript precision. Dashboard totals use BigInt across all active products before filtering.
+- Errors include 400 invalid input, 403 host/origin denied, 404 absent or archived, 409 version conflict or request reuse, 413 too large, 415 unsupported format and 503 unavailable. Reload on conflict. Retry uncertain saves with the same request ID.
 
-- **Phase 2 - Inventory stabilisation (complete).** CEO acceptance passed. [PR #1](https://github.com/rajithabuilds/project_01_smartstock/pull/1) merged into main at 102fd59. All seven scoped fixes, regression tests and setup documentation delivered.
-- **Phase 3 - Local inventory persistence (planning).** Architecture, API, schema and installation approval pending. The current build remains in memory. Sales deductions, ingredient management and authentication implementation are outside this milestone. Use synthetic data only.
+## Architecture and limits
+
+- 3.1 Express startup, guarded MongoDB connection and explicit seed. Optional local .env follows .env.example. Only the exact development URI and port shown are accepted. API and Vite bind IPv4 loopback. Use the numeric address. API checks Host and allows browser origin http://127.0.0.1:5173. Local clients can omit Origin. There is no authentication or protection from other local processes. Keep secrets out of Vite and Git. Never expose these services publicly.
+- 3.2 Each inventoryEvents insert stores productId (UUID or stable seed ID), version, requestId, request signature for API writes, type, name, stock and archived. Unique indexes on (productId ascending, version descending) and requestId arbitrate races. Latest version wins. Archives remain in history.
+- 3.3 Each product event includes before, after, delta, reason and timestamp. Version orders events even if clocks change. One insert atomically records state and history. No cross-product transactions or tamper-proof audit guarantees.
+- 3.4 React reads the API. Settings use reserved stream _settings with threshold, version, request metadata and timestamp. No sales deduction, recipes or user accounts.
+- 3.5 Automated regression and integration tests plus manual review above. History grows indefinitely and listing groups all versions. Before scaling, back up and rehearse replay into a separate database, verify counts, IDs, versions, request uniqueness and balances, then compare a derived current-state projection against the log before switching reads. Phase 2 held no durable inventory to migrate. Never reseed as a reset.

@@ -58,7 +58,7 @@ export function products(api,{events}) {
       if (!opening && (!current || current.archived)) return retry(404)
       if ((current?.version ?? 0) !== expectedVersion) return retry(409)
       const before = current?.stock ?? 0
-      const name = label(req.body.name ?? (Object.hasOwn(req.body,'name') ? null : current?.name))
+      const name = label(Object.hasOwn(req.body,'name') ? req.body.name : current?.name)
       let stock = Object.hasOwn(req.body,'stock') ? req.body.stock : current?.stock
       if (type === 'movement') {
         const {delta} = req.body
@@ -67,6 +67,7 @@ export function products(api,{events}) {
       }
       check(quantity(stock))
       const archived = type === 'archive'
+      if (Object.hasOwn(req.body,'reason') && req.body.reason !== '') label(req.body.reason)
       if (type === 'edit') check(name !== current.name || stock !== before)
       const reason = opening ? 'Opening balance' : archived ? 'Archived' :
         stock !== before ? label(req.body.reason) : 'Renamed'
@@ -84,7 +85,7 @@ export function products(api,{events}) {
   api.post(history,write('movement',['delta','reason']))
   api.get(history, async (req,res) => {
     const {limit='20',beforeVersion} = req.query
-    const positive = value => typeof value === 'string' && /^[1-9]\\d*$/.test(value) && quantity(Number(value))
+    const positive = value => typeof value === 'string' && /^[1-9]\d*$/.test(value) && quantity(Number(value))
     check(Object.keys(req.query).every(k => ['limit','beforeVersion'].includes(k)))
     check(positive(limit) && Number(limit) <= 100)
     const filter = {productId:req.params.id}

@@ -6,7 +6,7 @@ import { initialProducts } from '../src/inventory.js'
 const uri = 'mongodb://127.0.0.1:27017/smartstock_dev'
 export async function connect(test = false, env = process.env) {
   if ((env.MONGODB_URI ?? uri) !== uri || (env.PORT ?? '3000') !== '3000' ||
-      typeof test !== 'boolean' || (!test && env.NODE_ENV === 'test')) throw Error('Invalid configuration')
+      typeof test !== 'boolean' || (!test && (env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT))) throw Error('Invalid configuration')
   const name = test ? 'smartstock_test_' + randomUUID() : 'smartstock_dev'
   const client = new MongoClient(uri, { directConnection:true, serverSelectionTimeoutMS:2000, socketTimeoutMS:4000 })
   const db = client.db(name)

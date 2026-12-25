@@ -23,7 +23,7 @@ export function inventoryView(products, threshold, search, filter) {
     lowStockItems: rows.filter(item => item.low).length,
     visibleProducts: rows.filter(item =>
       item.name.toLowerCase().includes(query) &&
-      (filter === "all" || (filter === "low" ? item.low : !item.low))
+      (filter === "all" || (filter === "out" ? item.stock === 0 : filter === "low" ? item.low : !item.low))
     )
   };
 }

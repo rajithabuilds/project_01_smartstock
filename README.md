@@ -1,35 +1,54 @@
-# SmartStock
+# SmartStock | PIS-001
 
-SmartStock is a React and Vite restaurant inventory demo. It starts with six sample products, 105 units, a low stock threshold of 10 and 50 recorded sales. Each page load restores those values. All state lives in memory. Use sample data only.
+Local restaurant inventory demo for synthetic data only. Phase 2 stabilisation was accepted in PR #1. Phase 3 is ready for independent review.
 
-## Run locally
+## CEO startup
 
-Use Node.js 24 LTS and npm. From the repository root, run the following commands and open the local URL Vite prints.
+Use Node 24 LTS and npm with an existing standalone MongoDB listening only on 127.0.0.1:27017. From the project folder, install locked dependencies once with npm ci on a fresh checkout. For development run
 
-```sh
-npm ci
-npm run dev
-```
+~~~sh
+npm run seed
+npm run api
+~~~
 
-## Inventory rules
+In a second terminal run npm run dev. Open http://127.0.0.1:5173 and check http://127.0.0.1:3000/api/health for ok=true, environment=dev and database=smartstock_dev. Stop each with Ctrl+C. The explicit seed adds only missing opening events for seed-1 through seed-6 in smartstock_dev. Running it again preserves edits and archives. There is no automatic seed or browser fallback.
 
-- Use **+ Add New Product** to open the form. Names must contain a non-space character. Products with identical names have separate IDs.
-- Enter stock and thresholds as decimal digits from 0 through 9007199254740991. Invalid threshold text leaves the last valid threshold active. Leaving the field restores that value.
-- **Use 1** and **Restock +1** stop at the quantity limits. **Edit** changes a single product.
-- Low Stock includes quantities equal to the threshold. At zero, only empty products qualify. Search ignores case and combines with the selected stock filter.
-- Dashboard counts and totals cover the full inventory, including hidden rows. **Record 1 Sale** increments the independent sales counter.
+## Isolated QA
 
-## Verification
+Use separate terminals for `npm run qa` (API on 3001) and `npm run qa:ui` (UI on 5174). Open http://127.0.0.1:5174 and verify the QA heading. Check http://127.0.0.1:3001/api/health for environment qa and the exact database printed by the API. Each port is fixed. A failed start never switches to development. Stop on any startup error. Stop QA with Ctrl+C for cleanup. An abrupt exit can leave that disposable database behind. Each QA launch creates a new one. Never point tests at an existing database.
 
-Run each command from the project root.
+1. On a fresh QA run expect six products, 105 units, one low item at threshold 10 and 50 sales.
+2. Filter Low Stock and search for FILLET. Click **Use 1** once. Expect 104 globally without a dialog. Click **Restock +1** once. Expect 105 without a dialog. History should show one Use (-1) and one Restock (+1).
+3. Clear search, add a zero-stock sample and explicitly save threshold 0. Only the sample should match Low Stock. Edit it to 2 and leave the optional reason blank. Expect 107 total and no low rows. Select All Products and verify Manual stock adjustment in History. Rename it without changing stock. Verify no reason field appears and History shows Renamed with zero delta.
+4. Record a sale. Expect 51 and no stock change. Reload. Expect 50 sales, 107 units and saved threshold 0. Sales are independent and in memory.
+5. Open the same edit in two windows. Save in one, then the other. Expect a conflict and reload prompt. Edit stock with a reason such as Physical count and verify that text in History. Choose Archive and cancel. Verify stock, history and version are unchanged. Choose Archive again and confirm without entering a reason. Verify the sample stays absent after refresh. History remains accessible by ID through the API.
+6. Stop the QA API and reload. Expect an error without sample values. Never restart shared MongoDB for testing.
 
-```sh
-npm test
-npm run lint
-npm run build
-npm run preview
-```
+Run npm test, npm run lint and npm run build. Tests use Node's test runner, real loopback HTTP on an ephemeral port and a fresh UUID database with guarded cleanup. They simulate database read failure and restart the HTTP listener. Browser behaviour requires the manual checks above. npm run preview uses the same UI address after stopping Vite.
 
-The Node test suite exercises the inventory logic in `src/inventory.js`. ESLint checks source quality. Vite builds into `dist/` and preview serves that build locally.
+## Recovering an interrupted save
 
-For a browser smoke test, select Low Stock and use one Original Fillet unit. Confirm 104 total units, then restock to 105. Add a zero-stock item and set the threshold to zero. Only the new item should appear. Edit its stock to 2 and confirm the row disappears and the total reaches 107. Record a sale and verify sales reach 51 with inventory unchanged. Reload to restore the sample data.
+Use a current browser with local storage and Web Locks enabled. Before sending a mutation, the UI saves the method, path, body and original request ID under the verified environment and database. A browser lock serializes writes across windows. If storage or locking fails, the UI blocks submission. Use synthetic data only because the pending command is stored as plain text.
+
+On reload, review the pending request and choose **Retry save**. The API replays the original receipt if the operation already committed. Other submissions remain blocked until confirmation or a definitive rejection. Timeouts, server failures and identity mismatches leave the command pending. An acknowledged save followed by a failed refresh requires only a reload. Do not clear site data, switch browsers or re-enter an uncertain operation as a new command. Recovery depends on the original browser storage.
+
+For independent review, run `npm test`. The lost-receipt test discards successful creation and movement responses and reconstructs the client with the same storage. It checks event counts and simulates refresh failure. To check isolation manually, leave a QA edit open, stop and restart only the QA API, then submit from the old page. The new run must reject the stale database header. Reload to enter the new run and verify the six original rows. The old pending command stays scoped to the retired database and cannot be retried against its replacement.
+
+## REST contract
+
+Base http://127.0.0.1:3000/api for development or http://127.0.0.1:3001/api for QA. GET /health first and verify environment and database. Pin the returned database name in X-SmartStock-Database for every subsequent request. Missing or stale identity returns 412. Never transfer a command to a new QA run. Send JSON up to 8 KiB. Each write including DELETE requires requestId (fresh UUID per intent, reused for identical retries) and expectedVersion (current integer, zero for creation or initial settings). Retry with the identical path, method and fields. Successful retries return the original snapshot. Fetch again for current state.
+
+- GET /health pings MongoDB. GET /products lists active snapshots with id, name, stock, archived and version. GET /products/:id returns one.
+- POST /products adds name and stock, returns 201. PATCH /products/:id changes name or stock or both. For stock changes, reason is optional and defaults to Manual stock adjustment. A name-only edit records Renamed. DELETE /products/:id archives permanently. Both return 200 with the resulting snapshot.
+- POST /products/:id/movements accepts a signed nonzero integer delta. Negative movements default to Use and positive movements to Restock. The UI sends -1 or +1 immediately through the same recoverable save flow. Existing requests with explicit reasons remain valid. Returns the updated snapshot. GET the same path for all events including opening, edits and archive, newest first. Use ?limit=20 (1 to 100) and pass nextBeforeVersion as beforeVersion until null. Response contains items and nextBeforeVersion.
+- GET /settings/inventory returns threshold and version, initially 10 and 0. PUT adds threshold to the write fields. Zero is allowed. Low means stock less than or equal to the saved threshold.
+- Names must be nonblank. Omitted, empty or whitespace-only reasons select the default. Supplied values must be strings of at most 120 characters before trimming. Nonblank names and reasons are trimmed and must contain no control characters. Retry the original body exactly, including any supplied reason. Prior events remain unchanged. Quantities are safe whole numbers from 0 through 9007199254740991. JSON numbers use JavaScript precision. Dashboard totals use BigInt across all active products before filtering.
+- Errors include 400 invalid input, 403 host/origin denied, 404 absent or archived, 409 version conflict or request reuse, 413 too large, 415 unsupported format and 503 unavailable. Reload on conflict. Retry uncertain saves with the same request ID.
+
+## Architecture and limits
+
+- 3.1 Express startup, guarded MongoDB connection and explicit seed. Optional local .env follows .env.example. Only the exact development URI and port shown are accepted. API and Vite bind IPv4 loopback. Use the numeric address. API checks Host and allows only the matching browser origin (127.0.0.1 on port 5173 for development or 5174 for QA). Local clients can omit Origin. There is no authentication or protection from other local processes. Keep secrets out of Vite and Git. Never expose these services publicly.
+- 3.2 Each inventoryEvents insert stores productId (UUID or stable seed ID), version, requestId, request signature for API writes, type, name, stock and archived. Unique indexes on (productId ascending, version descending) and requestId arbitrate races. Latest version wins. Archives remain in history.
+- 3.3 Each product event includes before, after, delta, reason and timestamp. Version orders events even if clocks change. One insert atomically records state and history. No cross-product transactions or tamper-proof audit guarantees.
+- 3.4 React reads the API. Settings use reserved stream _settings with threshold, version, request metadata and timestamp. No sales deduction, recipes or user accounts.
+- 3.5 Automated regression and integration tests plus manual review above. History grows indefinitely and listing groups all versions. Before scaling, back up and rehearse replay into a separate database, verify counts, IDs, versions, request uniqueness and balances, then compare a derived current-state projection against the log before switching reads. Phase 2 held no durable inventory to migrate. Never reseed as a reset.

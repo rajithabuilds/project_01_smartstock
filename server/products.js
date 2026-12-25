@@ -74,6 +74,7 @@ export function products(api,{events}) {
       }
       check(quantity(stock))
       const archived = type === 'archive'
+      if (archived && await api.locals.linked(productId)) return res.sendStatus(409)
       const supplied = optionalReason(req.body.reason)
       if (type === 'edit') check(name !== current.name || stock !== before)
       const reason = opening ? 'Opening balance' : archived ? 'Archived' :
@@ -110,5 +111,5 @@ export function products(api,{events}) {
   })
   api.post(base, requireRight('create'), write('opening',['name','stock']))
   api.patch(path, requireRight('edit'), write('edit',['name','stock','reason']))
-  api.delete(path, requireRight('archive'), write('archive',[]))
+  api.delete(path, requireRight('archive'), api.locals.serial(write('archive',[])))
 }

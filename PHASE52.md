@@ -2,7 +2,7 @@
 
 ## Disposable CEO walkthrough
 
-Use synthetic names, addresses, phone numbers and unique throwaway passwords. Do not use real employee details or production passwords. Use an interactive PowerShell terminal with Node 24, the installed dependencies and the existing local standalone MongoDB. No installs, development database access or migration are required.
+Use synthetic names, addresses, phone numbers and unique throwaway passwords. Do not use real employee details or production passwords. Use an interactive PowerShell terminal with Node 24, the installed dependencies and the existing Windows MongoDB 8.2 binary. No installs, development database access or migration are required.
 
 1. In D:\Projects\smartstock check the branch with `git branch --show-current`. Expect development/pis-001-phase-5. Run `npm run qa`. The terminal prompts twice for a new manager password (12-128 characters, no echo). Use a fresh passphrase. A mismatch, invalid password or non-interactive terminal stops startup. There is no setup URL, permanent password or reset backdoor.
 2. In a second terminal in the same folder run `npm run qa:ui`. Visit http://127.0.0.1:5174 and check the QA label. The database shown by http://127.0.0.1:3001/api/health must match the new smartstock_test_ UUID in the first terminal. Stop on any mismatch. Sign in as `manager`. Confirm six products and 105 units.
@@ -32,6 +32,6 @@ Use synthetic names, addresses, phone numbers and unique throwaway passwords. Do
 
 ## Verification and limits
 
-Run `node --test server/access.test.js`, `node --test server/rehearsal/phase51.test.js`, `npm test`, `npm run lint` and `npm run build`. Automated integration tests start verified, throwaway standalone instances using the existing Windows MongoDB 8.2 binary. The interactive QA commands instead use a unique disposable database on the installed loopback service. Neither requires access to smartstock_dev.
+Run `node --test server/access.test.js`, `node --test server/rehearsal/phase51.test.js`, `npm test`, `npm run lint` and `npm run build`. Automated integration tests start verified, throwaway standalone instances using the existing Windows MongoDB 8.2 binary. Since 5.3 interactive QA also starts a verified disposable standalone. Neither requires access to smartstock_dev.
 
 Only use this local demonstration on a trusted computer. Browser session storage is per tab, readable by same-origin scripts and cleared by sign-out. Use separate private windows for different staff. An offline logout cannot confirm server revocation. Direct database access bypasses application roles. Login throttling is local to one API process. Role checks occur at request time and do not cancel writes already in flight. Inventory attribution is atomic with the event. Recovery runs on startup and activity reads. A prolonged outage can grow pending arrays up to MongoDB document limits. Session and denied-access logging are separate from administrative recovery. History is not tamper-proof. The rehearsal backup covers the inventory journal only, not staff accounts or restaurant data. No production deployment or live cutover is included.

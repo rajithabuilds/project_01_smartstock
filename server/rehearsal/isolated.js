@@ -14,8 +14,8 @@ export function guard(db) {
   if (!owned.has(db)) throw Error('Disposable database required')
 }
 
-export async function sandbox() {
-  if (!process.env.NODE_TEST_CONTEXT || process.env.MONGODB_URI || process.env.PORT)
+export async function sandbox(mode) {
+  if ((!process.env.NODE_TEST_CONTEXT && mode!=='interactive-qa') || process.env.MONGODB_URI || process.env.PORT)
     throw Error('Run node --test without database or port overrides')
   const dir = await mkdtemp(join(tmpdir(),'pis51-'))
   let instance
@@ -91,8 +91,8 @@ async function launch(dir) {
   } catch (error) { await stop(); throw error }
 }
 
-export async function isolatedStore() {
-  const box = await sandbox()
+export async function isolatedStore(mode) {
+  const box = await sandbox(mode)
   try {
     const db = await box.fresh()
     const events = db.collection('inventoryEvents')

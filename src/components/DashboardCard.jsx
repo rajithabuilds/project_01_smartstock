@@ -28,13 +28,15 @@ export default function DashboardCard({title,value,icon,children}) {
   </article>
 }
 
-export function Navigation({settings,close,staff,logout,user}) {
+export function Navigation({settings,close,plan,staff,logout,user}) {
   return <nav>
     <span><Icon name="grid"/>Dashboard <small>Planned</small></span>
     <button aria-current="page" onClick={close}><Icon name="box"/>Inventory</button>
     <button onClick={staff}><Icon name="people"/>Staff Management</button>
-    {['Menu Planner','Shopping','Food Safety','Reports & Analysis'].map((name,i)=>
-      <span key={name}><Icon name={['menu','bag','check','sale'][i]}/>{name}<small>Planned</small></span>)}
+    <button onClick={()=>plan('Menu Planner')}><Icon name="menu"/>Menu Planner</button>
+    <button onClick={()=>plan('Recipe Management')}><Icon name="edit"/>Recipe Management</button>
+    {['Shopping','Food Safety','Reports & Analysis'].map((name,i)=>
+      <span key={name}><Icon name={['bag','check','sale'][i]}/>{name}<small>Planned</small></span>)}
     <button onClick={settings}><Icon name="settings"/>Settings</button>
     <button onClick={logout}>Sign out - {user.username}</button>
   </nav>

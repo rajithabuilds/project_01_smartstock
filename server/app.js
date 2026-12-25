@@ -3,6 +3,7 @@ import {settings} from './settings.js'
 import {databaseMode,targets} from '../environments.js'
 import {authentication} from './auth.js'
 import {administration,reserveApprovalIds} from './administration.js'
+import {planning} from './planning.js'
 import express from 'express'
 
 export function app(store) {
@@ -40,6 +41,7 @@ export function app(store) {
   administration(api,store)
   api.param('id',(req,res,next,id) => id === '_settings' ? res.sendStatus(404) : next())
   api.use(reserveApprovalIds)
+  planning(api,store)
   products(api,store)
   settings(api,store)
   api.use((req,res) => res.sendStatus(404))

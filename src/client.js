@@ -22,6 +22,7 @@ export function client(environment,origin,send=fetch,session=null) {
       const message = response.status===401 ? 'Sign in again or check your credentials.' :
         response.status===403 ? 'You do not have permission for this action.' :
         response.status===429 ? 'Too many attempts. Try again in a minute.' :
+        response.status===409 && method==='DELETE' ? 'Check active ingredient links and reload the current product before archiving.' :
         response.status === 409 || response.status === 404 ?
         'Inventory changed. Reload and review before saving.' :
         response.status === 400 ? 'Check name, quantity and reason.' : 'Inventory unavailable.'

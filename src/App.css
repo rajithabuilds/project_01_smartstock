@@ -46,6 +46,9 @@ dialog label,dialog input { display:block; width:100%; margin:6px 0 16px }
 dialog button,[role=alert] button { margin:4px }
 dialog .bar button { font-size:20px; border:0 }
 dialog p { border-top:1px solid #eee; padding-top:10px }
+.planner .line { margin:14px 0; border-top:1px solid #d8dfe0; padding:12px 0 }
+.planner select { max-width:100% }
+.planner [role=status]:not(:empty) { position:static; transform:none; width:auto; color:white; margin:8px 0 }
 dialog strong { display:block }
 [role=alert] { padding:12px; background:#fff0ec; border-radius:12px; margin-bottom:12px }
 main>[role=alert] { position:sticky; top:4px; z-index:3 }

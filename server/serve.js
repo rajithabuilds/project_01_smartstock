@@ -1,3 +1,4 @@
+import {isolatedStore} from './rehearsal/isolated.js'
 import {reconcile} from './audit.js'
 import {setup} from './setup.js'
 import process from 'node:process'
@@ -20,7 +21,7 @@ export async function serve(mode) {
   }
   try {
     const {port} = targets[mode]
-    store = await connect(mode === 'qa')
+    store = mode === 'qa' ? await isolatedStore('interactive-qa') : await connect(false)
     if (databaseMode(store.db.databaseName) !== mode) throw Error('Wrong database')
     await setup(store.db)
     await reconcile(store.db)

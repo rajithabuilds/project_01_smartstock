@@ -4,6 +4,7 @@ import {useState,useEffect,useLayoutEffect,useRef} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard,{Navigation,Icon,Modal,InventoryRow} from './components/DashboardCard'
 import {can} from '../access.js'
+import Planner from './Planner.jsx'
 import {Staff,Restaurant} from './Staff.jsx'
 import {mutations} from './mutations.js'
 import './App.css'
@@ -160,7 +161,7 @@ export default function App({connection,user,logout,clear}) {
     setThreshold({text:String(settings.threshold),version:settings.version})
     setPanel('Settings')
   }
-  const navigation = <Navigation close={()=>{reset();close()}} settings={showSettings} user={user} logout={logout} staff={()=>setPanel('Staff Management')}/>
+  const navigation = <Navigation plan={setPanel} close={()=>{reset();close()}} settings={showSettings} user={user} logout={logout} staff={()=>setPanel('Staff Management')}/>
   const query = <label className="search"><Icon name="search"/><input type="search" aria-label="Search products"
     placeholder="Search products" value={search} onChange={e=>setSearch(e.target.value)}/></label>
   return <>
@@ -207,6 +208,7 @@ export default function App({connection,user,logout,clear}) {
         {notice}
         <fieldset disabled={locked}>
           {panel==='SmartStock' ? navigation :
+           ['Menu Planner','Recipe Management'].includes(panel) ? <Planner {...{api,user,panel}}/> :
            panel==='Staff Management' ? <Staff {...{api,user,save,clear}}/> :
            panel==='Settings' ? <>
             <fieldset disabled={!can(user,'threshold')}>

@@ -1,5 +1,5 @@
 export const permissions = {
-  move:'Use and restock', create:'Add products', edit:'Edit products and counts',
+  plan:'Manage menus and recipes', move:'Use and restock', create:'Add products', edit:'Edit products and counts',
   archive:'Request archiving', threshold:'Change low stock threshold',
   restaurant:'Edit restaurant settings', audit:'View team activity'
 }

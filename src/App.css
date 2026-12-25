@@ -4,7 +4,7 @@ aside strong,nav>*,header,.bar,.tools,footer,article strong,.search,.qty { displ
 aside strong { height:72px; border-bottom:1px solid #eee; margin-bottom:28px; color:#006e70; font-size:17px }
 aside strong svg { width:29px; height:29px }
 nav>* { width:100%; border:none; padding:9px 6px; margin-bottom:11px; font-size:12px; gap:6px }
-nav small { margin-left:auto; font-size:10px }
+nav small { flex:none; white-space:nowrap; margin-left:auto; font-size:10px }
 main { margin-left:198px; padding:0 22px 32px 10px }
 header { min-height:103px; padding:20px 8px 0; border-bottom:1px solid #ddd }
 header div,h2,footer span { margin-right:auto }

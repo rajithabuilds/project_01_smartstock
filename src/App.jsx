@@ -1,6 +1,6 @@
 import {productRequest} from './requests.js'
 import {steps} from './steps.js'
-import {useState,useEffect} from 'react'
+import {useState,useEffect,useLayoutEffect,useRef} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard,{Navigation,Icon,Modal,InventoryRow} from './components/DashboardCard'
 import {client} from './client.js'
@@ -25,6 +25,24 @@ export default function App() {
   const [history,setHistory] = useState(null)
   const [threshold,setThreshold] = useState(null)
   const [panel,setPanel] = useState('')
+  const opener = useRef(null)
+  const addButton = useRef(null)
+  const retryButton = useRef(null)
+
+  // Capture before Modal's passive showModal effect. Keep the original
+  // page button across drawer ? settings and actions ? history/archive.
+  useLayoutEffect(()=>{
+    if (panel) {
+      opener.current ??= document.activeElement
+    } else if (opener.current) {
+      const trigger = opener.current
+      opener.current = null
+      trigger.focus()
+      if (document.activeElement !== trigger || trigger === document.body)
+        (retryButton.current ?? addButton.current)?.focus()
+    }
+  },[panel])
+
   const [progress,setProgress] = useState(null)
   const [message,setMessage] = useState('')
   useEffect(()=>{
@@ -106,7 +124,7 @@ export default function App() {
   }
   const notice = error && <div role="alert">{error}
     {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold} | {pending[2].requestId}</p>}
-    {pending && <button type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
+    {pending && <button ref={retryButton} type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>
   if (!data) return <main>{notice || 'Loading inventory…'}</main>
@@ -159,7 +177,7 @@ export default function App() {
               <option value="all">All Products</option><option value="low">Low Stock</option>
               <option value="in-stock">In Stock</option><option value="out">Out of Stock</option>
             </select>
-            <button className="primary" onClick={()=>open({name:''},'POST')}>＋ Add Product</button>
+            <button ref={addButton} className="primary" onClick={()=>open({name:''},'POST')}>＋ Add Product</button>
           </fieldset>
         </div>
         <table aria-label="Inventory"><thead><tr><th>Item Name</th><th>Quantity</th><th>Status</th><th>Actions</th></tr></thead>

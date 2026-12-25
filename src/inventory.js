@@ -1,4 +1,4 @@
-export const initialProducts = [
+﻿export const initialProducts = [
   { id: 1, name: "Original Chicken", stock: 30 },
   { id: 2, name: "Wicked Wings", stock: 20 },
   { id: 3, name: "Boneless", stock: 15 },
@@ -23,7 +23,7 @@ export function inventoryView(products, threshold, search, filter) {
     lowStockItems: rows.filter(item => item.low).length,
     visibleProducts: rows.filter(item =>
       item.name.toLowerCase().includes(query) &&
-      (filter === "all" || (filter === "low" ? item.low : !item.low))
+      (filter === "all" || (filter === "out" ? item.stock === 0 : filter === "low" ? item.low : !item.low))
     )
   };
 }

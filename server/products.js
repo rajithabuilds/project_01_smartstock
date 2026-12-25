@@ -7,6 +7,10 @@ export function label(value) {
   check(typeof value === 'string' && value.trim() && value.length <= 120 && !/\p{Cc}/u.test(value))
   return value.trim()
 }
+function optionalReason(value = '') {
+  check(typeof value === 'string' && value.length <= 120)
+  return value.trim() ? label(value) : ''
+}
 export function command(req, fields) {
   const body = req.body
   check(body && !Array.isArray(body) && Object.keys(body).every(k => fields.includes(k) || k === 'requestId' || k === 'expectedVersion'))
@@ -67,10 +71,11 @@ export function products(api,{events}) {
       }
       check(quantity(stock))
       const archived = type === 'archive'
-      if (Object.hasOwn(req.body,'reason') && req.body.reason !== '') label(req.body.reason)
+      const supplied = optionalReason(req.body.reason)
       if (type === 'edit') check(name !== current.name || stock !== before)
       const reason = opening ? 'Opening balance' : archived ? 'Archived' :
-        stock !== before ? label(req.body.reason) : 'Renamed'
+        stock === before ? 'Renamed' :
+        supplied || (type === 'edit' ? 'Manual stock adjustment' : stock < before ? 'Use' : 'Restock')
       const event = {productId,version:expectedVersion+1,requestId,signature,name,stock,archived,
         type,before,after:stock,delta:stock-before,reason,timestamp:new Date()}
       try { await events.insertOne(event) }

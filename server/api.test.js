@@ -75,12 +75,12 @@ test('standalone MongoDB over loopback HTTP',async t=>{
   await t.test('movement race, stock correction, archive and late replay',async ()=>{
     for(const delta of [0,-31,0.5,'1'])
       assert.equal(await status(moves,'POST',cmd(1,{delta,reason:'count'})),400)
-    assert.equal(await status(moves,'POST',cmd(1,{delta:1,reason:' '})),400)
+    assert.equal(await status(moves,'POST',cmd(1,{delta:1,reason:42})),400)
     const commands = [1,2].map(delta=>cmd(1,{delta,reason:'delivery'}))
     const results = await Promise.all(commands.map(body=>status(moves,'POST',body)))
     const winner = commands[results.indexOf(200)]
     assert.deepEqual(results.sort(),[200,409])
-    assert.equal(await status(id,'PATCH',cmd(2,{stock:0})),400)
+    assert.equal(await status(id,'PATCH',cmd(2,{stock:0,reason:null})),400)
     assert.equal(await status(id,'PATCH',cmd(2,{stock:0,name:'Edited',reason:'count'})),200)
     await seed(store)
     assert.equal((await read(id)).stock,0)
@@ -96,6 +96,37 @@ test('standalone MongoDB over loopback HTTP',async t=>{
     assert.equal(page.items[1].before,30+winner.delta)
     assert.equal(page.items[1].after,0)
     assert.deepEqual((await read(moves+'?beforeVersion='+page.nextBeforeVersion)).items.map(x=>x.version),[2,1])
+  })
+  await t.test('automatic reasons, optional corrections and complete archive history',async ()=>{
+    const path = p+'/seed-2'
+    const history = path+'/movements'
+    for (const reason of [null,0,false,{},[], ' '.repeat(121),'x'.repeat(121),'bad\ntext']) {
+      assert.equal(await status(history,'POST',cmd(1,{delta:-1,reason})),400)
+      assert.equal(await status(path,'PATCH',cmd(1,{stock:12,reason})),400)
+    }
+    const use = cmd(1,{delta:-1})
+    assert.equal(await status(history,'POST',use),200)
+    assert.equal(await status(history,'POST',cmd(2,{delta:1})),200)
+    assert.equal(await status(history,'POST',cmd(3,{delta:-2,reason:'  '})),200)
+    assert.equal(await status(history,'POST',cmd(4,{delta:2,reason:''})),200)
+    assert.equal(await status(path,'PATCH',cmd(5,{name:'New name'})),200)
+    assert.equal(await status(path,'PATCH',cmd(6,{stock:0})),200)
+    assert.equal(await status(path,'PATCH',cmd(7,{stock:2,reason:''})),200)
+    assert.equal(await status(path,'PATCH',cmd(8,{stock:4,reason:' \t '})),200)
+    assert.equal(await status(path,'PATCH',cmd(9,{stock:6,reason:'  Physical count  '})),200)
+    const prior = (await read(history)).items
+    assert.equal(await status(path,'DELETE',cmd(10)),200)
+    assert.equal(await status(history,'POST',use),200)
+    const rows = (await read(history)).items.reverse()
+    assert.deepEqual(rows.slice(0,-1),prior.reverse())
+    assert.deepEqual(rows.map(row=>row.reason),[
+      'Opening balance','Use','Restock','Use','Restock','Renamed',
+      'Manual stock adjustment','Manual stock adjustment','Manual stock adjustment',
+      'Physical count','Archived'
+    ])
+    assert.deepEqual(rows.map(row=>row.delta),[20,-1,1,-2,2,0,-20,2,2,2,0])
+    assert.equal(rows[5].name,'New name')
+    assert.equal(rows[10].archived,true)
   })
   await t.test('settings survive API restart and reject stale writes',async ()=>{
     assert.deepEqual(await read(settings),{threshold:10,version:0})
@@ -162,6 +193,7 @@ test('standalone MongoDB over loopback HTTP',async t=>{
     const history = await read(path)
     assert.equal(history.items.length,2)
     assert.equal(history.items[0].after,2)
+    assert.equal(history.items[0].reason,'use')
     assert.ok((await journal.save([path,'POST',cmd(1,{delta:1,reason:'stale'})])).rejected)
     assert.equal(journal.pending(),null)
   })

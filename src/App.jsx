@@ -63,18 +63,22 @@ export default function App() {
       setError('Cannot verify saved requests. Check browser storage and other windows, then reload.')
     } finally { setBusy(false) }
   }
+  function move(item,delta) {
+    save(['products/'+item.id+'/movements','POST',{
+      expectedVersion:item.version,requestId:crypto.randomUUID(),delta
+    }])
+  }
   function submit(event) {
     event.preventDefault()
-    const {id,version=0,method,delta,name,stock,reason} = draft
+    const {id,version=0,method,originalStock,name,stock,reason} = draft
     const path = id ? 'products/'+id : 'products'
     const body = {expectedVersion:version,requestId:crypto.randomUUID()}
-    if (delta) Object.assign(body,{delta,reason})
-    else if (method !== 'DELETE') {
+    if (method !== 'DELETE') {
       if (parseQuantity(stock) === null || !name.trim()) return setError('Enter a name and safe whole quantity.')
       Object.assign(body,{name:name.trim(),stock:Number(stock)})
-      if (method === 'PATCH') body.reason = reason
+      if (method === 'PATCH' && body.stock !== originalStock && reason.trim()) body.reason = reason
     }
-    save([path+(delta?'/movements':''),method,body])
+    save([path,method,body])
   }
   async function showHistory(item,cursor) {
     setBusy(true)
@@ -86,7 +90,7 @@ export default function App() {
     finally { setBusy(false) }
   }
   const notice = error && <div role="alert">{error}
-    {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].threshold} | {pending[2].requestId}</p>}
+    {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold} | {pending[2].requestId}</p>}
     {pending && <button type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>
@@ -97,9 +101,9 @@ export default function App() {
   const {totalStock,lowStockItems,visibleProducts} = inventoryView(items,settings.threshold,search,filter)
   const locked = busy || !!pending
   const archive = draft?.method === 'DELETE'
-  function open(item,method,delta) {
+  function open(item,method) {
     setError('')
-    setDraft({...item,method,delta,reason:'',stock:String(item.stock ?? '')})
+    setDraft({...item,method,originalStock:item.stock,reason:'',stock:String(item.stock ?? '')})
   }
   return <main className="container">
     <header className="header"><h1>SmartStock {environment === 'qa' && '(QA)'}</h1><p>Restaurant Inventory Management</p></header>
@@ -135,8 +139,8 @@ export default function App() {
           <span className="product-name">{item.name}</span><span>{item.stock} units</span>
           <span className={item.low?'stock-low':'stock-good'}>{item.low?'Low Stock':'In Stock'}</span>
           <div className="action-buttons">
-            <button disabled={!item.stock} onClick={()=>open(item,'POST',-1)}>Use 1</button>
-            <button disabled={item.stock===Number.MAX_SAFE_INTEGER} onClick={()=>open(item,'POST',1)}>Restock +1</button>
+            <button disabled={!item.stock} onClick={()=>move(item,-1)}>Use 1</button>
+            <button disabled={item.stock===Number.MAX_SAFE_INTEGER} onClick={()=>move(item,1)}>Restock +1</button>
             <button onClick={()=>open(item,'PATCH')}>Edit</button>
             <button onClick={()=>showHistory(item)}>History</button>
             <button onClick={()=>open(item,'DELETE')}>Archive</button>
@@ -144,14 +148,15 @@ export default function App() {
       </section>
     </fieldset>
     {draft && <div className="modal-overlay"><form className="modal-content" onSubmit={submit}>
-      <h2>{archive?'Archive '+draft.name+'?':draft.delta?draft.name+' ('+(draft.delta>0?'+1':'-1')+')':draft.id?'Edit Product':'Add Product'}</h2>
+      <h2>{archive?'Archive '+draft.name+'?':draft.id?'Edit Product':'Add Product'}</h2>
       {notice}
       <fieldset disabled={locked}>
-        {!archive && !draft.delta && <>
+        {!archive && <>
           <label>Product name<input required maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
           <label>Stock<input required inputMode="numeric" value={draft.stock} onChange={e=>setDraft({...draft,stock:e.target.value})}/></label>
         </>}
-        {!archive && draft.id && <label>Reason (required for stock changes)<input maxLength={120} required={!!draft.delta}
+        {draft.method === 'PATCH' && parseQuantity(draft.stock) !== draft.originalStock &&
+          <label>Reason (optional)<input maxLength={120}
           value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})}/></label>}
         <button type="submit">{archive?'Confirm archive':'Save'}</button>
         <button type="button" onClick={()=>{setDraft(null);setError('')}}>Cancel</button>

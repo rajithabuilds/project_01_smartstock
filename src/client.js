@@ -14,13 +14,19 @@ export function client(environment,origin,send=fetch) {
       method,headers,signal:AbortSignal.timeout(10000),redirect:'error',cache:'no-store',
       body:JSON.stringify(body)
     })
+    if (body && response.headers.get('X-SmartStock-Database') !== database)
+      throw Error('Unverified save response')
     if (!response.ok) {
       const message = response.status === 409 || response.status === 404 ?
         'Inventory changed. Reload and review before saving.' :
         response.status === 400 ? 'Check name, quantity and reason.' : 'Inventory unavailable.'
       throw Object.assign(new Error(message),{status:response.status})
     }
-    return response.json()
+    const result = await response.json()
+    if (body && (result?.version !== body.expectedVersion+1 ||
+        (path === 'settings/inventory' ? result.threshold !== body.threshold : typeof result.id !== 'string')))
+      throw Error('Unexpected save receipt')
+    return result
   }
 
   async function load() {

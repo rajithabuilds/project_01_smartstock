@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {once} from 'node:events'
 import {connect,seed} from './db.js'
+import {client} from '../src/client.js'
+import {mutations} from '../src/mutations.js'
 import {app} from './app.js'
 
 test('reject unsafe configuration before connecting',async ()=>{
@@ -105,6 +107,63 @@ test('standalone MongoDB over loopback HTTP',async t=>{
     assert.deepEqual(await read(settings),{threshold:0,version:1})
     assert.equal(await status(id),404)
     assert.equal(await status(settings,'PUT',body),200)
+  })
+  await t.test('lost create and movement receipts survive reload without duplicate events',async ()=>{
+    const records = new Map()
+    const storage = {
+      getItem:key=>records.get(key) ?? null,
+      setItem:(key,value)=>records.set(key,value),
+      removeItem:key=>records.delete(key)
+    }
+    const locks = {request:(_key,_options,run)=>run(true)}
+    let lose = true, offline = false, writes = 0
+    async function reopen() {
+      const connection = client('qa','http://127.0.0.1:5174',async (url,options)=>{
+        if (offline && options.method === 'GET') throw Error('offline')
+        const write = options.method !== 'GET'
+        if (write) {
+          writes++
+          assert.equal(records.size,1)
+          assert.equal(JSON.parse([...records.values()][0]).request[2].requestId,JSON.parse(options.body).requestId)
+        }
+        const response = await fetch('http://127.0.0.1:'+server.address().port+new URL(url).pathname,options)
+        if (write && lose) {
+          assert.ok(response.ok)
+          await response.text()
+          throw Error('lost receipt')
+        }
+        return response
+      })
+      await connection.load()
+      return mutations(connection,storage,locks)
+    }
+    const create = [p,'POST',cmd(0,{name:'Recovered',stock:3})]
+    let journal = await reopen()
+    assert.deepEqual((await journal.save(create)).pending,create)
+    journal = await reopen()
+    assert.deepEqual(journal.pending(),create)
+    assert.deepEqual((await journal.save([p,'POST',cmd(0,{name:'Other',stock:1})])).pending,create)
+    assert.equal(writes,1)
+    lose = false
+    const saved = await journal.save(journal.pending())
+    const rows = saved.data[0].filter(item=>item.name==='Recovered')
+    assert.equal(rows.length,1)
+    assert.equal(journal.pending(),null)
+    const path = p+'/'+rows[0].id+'/movements'
+    const movement = [path,'POST',cmd(1,{delta:-1,reason:'use'})]
+    lose = true
+    assert.deepEqual((await journal.save(movement)).pending,movement)
+    journal = await reopen()
+    lose = false
+    offline = true
+    assert.deepEqual(await journal.save(journal.pending()),{confirmed:true,data:null})
+    offline = false
+    assert.equal((await reopen()).pending(),null)
+    const history = await read(path)
+    assert.equal(history.items.length,2)
+    assert.equal(history.items[0].after,2)
+    assert.ok((await journal.save([path,'POST',cmd(1,{delta:1,reason:'stale'})])).rejected)
+    assert.equal(journal.pending(),null)
   })
   await t.test('database failures return sanitized errors',async ()=>{
     const original = store.events.findOne

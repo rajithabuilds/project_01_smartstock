@@ -26,6 +26,14 @@ Use separate terminals for `npm run qa` (API on 3001) and `npm run qa:ui` (UI on
 
 Run npm test, npm run lint and npm run build. Tests use Node's test runner, real loopback HTTP on an ephemeral port and a fresh UUID database with guarded cleanup. They simulate database read failure and restart the HTTP listener. Browser behaviour requires the manual checks above. npm run preview uses the same UI address after stopping Vite.
 
+## Recovering an interrupted save
+
+Use a current browser with local storage and Web Locks enabled. Before sending a mutation, the UI saves the method, path, body and original request ID under the verified environment and database. A browser lock serializes writes across windows. If storage or locking fails, the UI blocks submission. Use synthetic data only because the pending command is stored as plain text.
+
+On reload, review the pending request and choose **Retry save**. The API replays the original receipt if the operation already committed. Other submissions remain blocked until confirmation or a definitive rejection. Timeouts, server failures and identity mismatches leave the command pending. An acknowledged save followed by a failed refresh requires only a reload. Do not clear site data, switch browsers or re-enter an uncertain operation as a new command. Recovery depends on the original browser storage.
+
+For independent review, run `npm test`. The lost-receipt test discards successful creation and movement responses and reconstructs the client with the same storage. It checks event counts and simulates refresh failure. To check isolation manually, leave a QA edit open, stop and restart only the QA API, then submit from the old page. The new run must reject the stale database header. Reload to enter the new run and verify the six original rows. The old pending command stays scoped to the retired database and cannot be retried against its replacement.
+
 ## REST contract
 
 Base http://127.0.0.1:3000/api for development or http://127.0.0.1:3001/api for QA. GET /health first and verify environment and database. Pin the returned database name in X-SmartStock-Database for every subsequent request. Missing or stale identity returns 412. Never transfer a command to a new QA run. Send JSON up to 8 KiB. Each write including DELETE requires requestId (fresh UUID per intent, reused for identical retries) and expectedVersion (current integer, zero for creation or initial settings). Retry with the identical path, method and fields. Successful retries return the original snapshot. Fetch again for current state.

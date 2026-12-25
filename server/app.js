@@ -24,6 +24,8 @@ export function app(store) {
           store.events.dbName !== database) return res.sendStatus(412)
     }
     if (!['GET','HEAD'].includes(req.method) && !req.is('application/json')) return res.sendStatus(415)
+    res.set('X-SmartStock-Database',database)
+    res.set('Access-Control-Expose-Headers','X-SmartStock-Database')
     next()
   })
   api.use(express.json({limit:'8kb', inflate:false}))

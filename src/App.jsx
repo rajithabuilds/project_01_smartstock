@@ -1,12 +1,16 @@
 import {useState,useEffect} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard from './components/DashboardCard'
+import {client} from './client.js'
+import {mutations} from './mutations.js'
 import './App.css'
 
-import {client} from './client.js'
-
 const environment = import.meta.env.APP_TARGET
-const {api,load} = client(environment,location.origin)
+
+const connection = client(environment,location.origin)
+const {api,load} = connection
+const journal = () => mutations(connection,localStorage,navigator.locks)
+const uncertain = 'Unconfirmed save. Retry the original request before making changes.'
 
 export default function App() {
   const [data,setData] = useState(null)
@@ -22,34 +26,41 @@ export default function App() {
 
   useEffect(()=>{
     let active = true
-    load().then(value=>{if(active) setData(value)})
-      .catch(()=>{if(active) setError('Cannot load inventory. Check API and MongoDB.')})
+    load().then(value=>{
+      if (!active) return
+      const saved = journal().pending()
+      if (saved) {
+        setPending(saved)
+        setError(uncertain)
+      }
+      setData(value)
+    }).catch(()=>{if(active) setError('Cannot verify inventory. Check API, database and browser storage.')})
     return ()=>{active=false}
   },[])
 
   async function save(request) {
     setBusy(true)
     setError('')
-    let confirmed = false
     try {
-      await api(...request)
-      confirmed = true
+      const result = await journal().save(request)
+      if (result.pending) {
+        setPending(result.pending)
+        setError(uncertain)
+        return
+      }
       setPending(null)
+      if (result.rejected) {
+        setError(result.rejected)
+        return
+      }
       setDraft(null)
       setHistory(null)
       if (request[0] === 'settings/inventory') setThreshold(null)
-      setData(await load())
-    } catch (e) {
-      if (confirmed) {
-        setData(null)
-        setError('Saved, but refresh failed. Reload to see current inventory.')
-      } else if (!e.status || e.status >= 500) {
-        setPending(request)
-        setError('Save unconfirmed. Displayed values may be stale. Retry the same request.')
-      } else {
-        setPending(null)
-        setError(e.message)
-      }
+      setData(result.data)
+      if (!result.data) setError('Saved, but refresh failed. Reload to see current inventory.')
+    } catch {
+      setData(null)
+      setError('Cannot verify saved requests. Check browser storage and other windows, then reload.')
     } finally { setBusy(false) }
   }
   function submit(event) {
@@ -75,6 +86,7 @@ export default function App() {
     finally { setBusy(false) }
   }
   const notice = error && <div role="alert">{error}
+    {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].threshold} | {pending[2].requestId}</p>}
     {pending && <button type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>

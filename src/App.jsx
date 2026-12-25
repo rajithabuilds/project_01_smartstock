@@ -4,6 +4,7 @@ import {useState,useEffect,useLayoutEffect,useRef} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard,{Navigation,Icon,Modal,InventoryRow} from './components/DashboardCard'
 import {can} from '../access.js'
+import Preparation from './Preparation.jsx'
 import Planner from './Planner.jsx'
 import {Staff,Restaurant} from './Staff.jsx'
 import {mutations} from './mutations.js'
@@ -103,7 +104,10 @@ export default function App({connection,user,logout,clear}) {
     setBusy(true)
     setError('')
     setMessage('')
-    try { finish(await journal().save(request)) }
+    try {
+      const result=await journal().save(request)
+      finish(result,request[0]==='batches' && result.confirmed ? 'Batch recorded.' : '')
+    }
     catch { finish({failed:true}) }
     finally { setBusy(false) }
   }
@@ -135,7 +139,7 @@ export default function App({connection,user,logout,clear}) {
     finally { setBusy(false) }
   }
   const notice = error && <div role="alert">{error}
-    {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold} | {pending[2].requestId}</p>}
+    {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold ?? pending[2].actual} | {pending[2].requestId}</p>}
     {pending && <button ref={retryButton} type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>
@@ -208,6 +212,7 @@ export default function App({connection,user,logout,clear}) {
         {notice}
         <fieldset disabled={locked}>
           {panel==='SmartStock' ? navigation :
+           panel==='Preparation' ? <Preparation {...{api,user,save}}/> :
            ['Menu Planner','Recipe Management'].includes(panel) ? <Planner {...{api,user,panel}}/> :
            panel==='Staff Management' ? <Staff {...{api,user,save,clear}}/> :
            panel==='Settings' ? <>

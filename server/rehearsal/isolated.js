@@ -1,3 +1,4 @@
+import {stockEvents} from '../stockEvents.js'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {createServer} from 'node:net'
@@ -95,9 +96,7 @@ export async function isolatedStore(mode) {
   const box = await sandbox(mode)
   try {
     const db = await box.fresh()
-    const events = db.collection('inventoryEvents')
-    await events.createIndex({productId:1, version:-1}, {unique:true})
-    await events.createIndex({requestId:1}, {unique:true})
+    const events = await stockEvents(db)
     return {db,events,close:box.close}
   } catch (error) { await box.close(); throw error }
 }

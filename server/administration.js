@@ -90,7 +90,7 @@ export function administration(api,{db,events}) {
     const filter = can(req.employee,'audit') ? {} : {actor:actor(req)}
     const log = await activityFor(db,actor(req),can(req.employee,'audit'))
     const changes = await db.collection('inventoryEvents').find({...filter,actor:filter.actor ?? {$exists:true}},
-      {projection:{actor:1,approvedBy:1,type:1,name:1,version:1,delta:1,threshold:1,timestamp:1}})
+      {projection:{actor:1,approvedBy:1,type:1,name:1,version:1,actual:1,outputUnit:1,portions:1,delta:1,threshold:1,timestamp:1}})
       .sort({timestamp:-1}).limit(100).toArray()
     res.json(log.concat(changes).sort((a,b)=>b.timestamp-a.timestamp).slice(0,100))
   })

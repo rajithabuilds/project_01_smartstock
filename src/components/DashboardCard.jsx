@@ -34,6 +34,7 @@ export function Navigation({settings,close,plan,staff,logout,user}) {
     <button aria-current="page" onClick={close}><Icon name="box"/>Inventory</button>
     <button onClick={staff}><Icon name="people"/>Staff Management</button>
     <button onClick={()=>plan('Menu Planner')}><Icon name="menu"/>Menu Planner</button>
+    <button onClick={()=>plan('Preparation')}><Icon name="check"/>Preparation</button>
     <button onClick={()=>plan('Recipe Management')}><Icon name="edit"/>Recipe Management</button>
     {['Shopping','Food Safety','Reports & Analysis'].map((name,i)=>
       <span key={name}><Icon name={['bag','check','sale'][i]}/>{name}<small>Planned</small></span>)}

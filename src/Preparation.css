@@ -1,0 +1,7 @@
+.prep .balance { display:flex; flex-wrap:wrap; justify-content:space-between; gap:5px; padding:8px 0; border-bottom:1px solid #e4ebeb }
+.prep .balance b { color:#006e70; font-variant-numeric:tabular-nums }
+.prep form>button { width:100%; margin:14px 0 0; min-height:44px }
+.prep summary { cursor:pointer; padding:12px 0; font-weight:600 }
+.prep details { border-top:1px solid #d8dfe0 }
+.prep .tabs button { flex:1; min-height:42px }
+.prep select { max-width:100% }

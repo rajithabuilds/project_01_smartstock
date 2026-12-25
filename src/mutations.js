@@ -7,7 +7,7 @@ export function mutations(client,storage,locks) {
     if (raw === null) return null
     const {scope,request} = JSON.parse(raw)
     if (scope !== key || !Array.isArray(request) || request.length !== 3 ||
-        !/^(products(\/[a-z0-9-]+(\/movements)?)?|settings\/inventory)$/.test(request[0]) ||
+        !/^(batches|products(\/[a-z0-9-]+(\/movements)?)?|settings\/inventory)$/.test(request[0]) ||
         !['POST','PUT','PATCH','DELETE'].includes(request[1]) ||
         typeof request[2]?.requestId !== 'string') throw Error('Invalid saved command')
     return request
@@ -27,7 +27,7 @@ export function mutations(client,storage,locks) {
       try {
         await client.api(...request)
       } catch (error) {
-        if (![400,403,404,409,413,415].includes(error.status)) return {pending:request}
+        if (![400,403,404,409,413,415,422].includes(error.status)) return {pending:request}
         storage.removeItem(key)
         return {rejected:error.message}
       }

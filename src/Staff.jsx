@@ -157,7 +157,8 @@ export function Staff({api,user,save,clear}) {
     </>}
     {tab==='activity' && <><small>{can(user,'audit')?'Team':'My'} activity · latest 100</small>
       {data?.map(row=><p key={row._id}><strong>{row.actorType==='system'?'System':row.actor} · {row.action ?? row.type}</strong>
-        {row.target ?? row.name ?? row.threshold} {row.delta!==undefined && ' · change '+row.delta}
+        {row.target ?? row.name ?? row.threshold}
+        {row.type==='batch' && ' · '+row.portions+' planned, '+row.actual+' '+row.outputUnit+' produced'} {row.delta!==undefined && ' · change '+row.delta}
         {row.approvedBy && ' · approved by '+row.approvedBy}<br/>{new Date(row.timestamp).toLocaleString()}</p>)}</>}
     {tab==='me' && <form onSubmit={event=>{
       event.preventDefault()

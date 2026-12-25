@@ -19,7 +19,9 @@ export function client(environment,origin,send=fetch,session=null) {
       throw Error('Unverified save response')
     if (!response.ok) {
       if (response.status===401 && session) session.expired()
-      const message = response.status===401 ? 'Sign in again or check your credentials.' :
+      const message = path==='batches' && response.status===422 ? 'Insufficient raw stock or cooked quantity exceeds the limit.' :
+        path==='batches' && response.status===400 ? 'Check the batch quantities, units and ingredient links.' :
+        response.status===401 ? 'Sign in again or check your credentials.' :
         response.status===403 ? 'You do not have permission for this action.' :
         response.status===429 ? 'Too many attempts. Try again in a minute.' :
         response.status===409 && method==='DELETE' ? 'Check active ingredient links and reload the current product before archiving.' :
@@ -29,6 +31,9 @@ export function client(environment,origin,send=fetch,session=null) {
       throw Object.assign(new Error(message),{status:response.status})
     }
     const result = await response.json()
+    if (body && path==='batches' && (result?.id!==body.requestId || result.recipeId!==body.recipeId ||
+        result.outputId!==body.outputId || result.actual!==body.actual || result.portions!==body.portions))
+      throw Error('Unexpected preparation receipt')
     if (body && (path.startsWith('products') || path==='settings/inventory') && (result?.version !== body.expectedVersion+1 ||
         (path === 'settings/inventory' ? result.threshold !== body.threshold : typeof result.id !== 'string')))
       throw Error('Unexpected save receipt')

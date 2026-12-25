@@ -1,5 +1,7 @@
 # SmartStock | PIS-001
 
+For the current isolated preparation walkthrough and API contract see [Phase 5.4](PHASE54.md). Review [the restart checkpoint](PHASE-5-CHECKPOINT.md) before continuing.
+
 Local restaurant inventory demo for synthetic data only. Phase 2 stabilisation was accepted in PR #1. Phase 5.2 adds authenticated staff access to the Phase 4 dashboard. The Phase 5.1 journal remains an isolated rehearsal.
 
 ## CEO startup for Phase 5.2 review

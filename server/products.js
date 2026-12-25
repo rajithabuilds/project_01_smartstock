@@ -103,8 +103,10 @@ export function products(api,{events}) {
       filter.version = {$lt:Number(beforeVersion)}
     }
     if (!await latest(req.params.id)) return res.sendStatus(404)
-    const items = await events.find(filter,{projection:{_id:0,signature:0,requestId:0,actor:0,approvedBy:0}})
-      .sort({version:-1}).limit(Number(limit)+1).toArray()
+    const projection = {_id:0,signature:0,requestId:0,actor:0,approvedBy:0}
+    const size = Number(limit)+1
+    const items = events.history ? await events.history(filter,projection,size) :
+      await events.find(filter,{projection}).sort({version:-1}).limit(size).toArray()
     const more = items.length > Number(limit)
     if (more) items.pop()
     res.json({items,nextBeforeVersion:more ? items.at(-1).version : null})

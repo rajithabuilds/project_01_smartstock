@@ -1,3 +1,4 @@
+import {baseUnit} from '../preparation.js'
 import {randomUUID} from 'node:crypto'
 import {amount,compatible,units} from '../planning.js'
 import {check,label,quantity} from './products.js'
@@ -65,6 +66,11 @@ export function planning(api,{db,events}) {
     if(!archive&&next.kind==='ingredient'){
       const product=await events.findOne({productId:next.productId},{sort:{version:-1}})
       check(product?.archived===false)
+      const previous=await db.collection('inventoryEvents').findOne({
+        type:'batch',effects:{$elemMatch:{productId:next.productId,
+          $or:[{stage:{$ne:next.state}},{base:{$ne:baseUnit(next.unit)}}]}}
+      },{projection:{_id:1}})
+      if(previous) return res.sendStatus(409)
     }
     if(old) rows[rows.indexOf(old)]=next
     else rows.push(next)

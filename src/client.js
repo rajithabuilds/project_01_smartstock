@@ -20,7 +20,9 @@ export function client(environment,origin,send=fetch,session=null) {
     if (!response.ok) {
       if (response.status===401 && session) session.expired()
       const shopping=['suppliers','orders','order-status','receipts'].includes(path)
-      const message = shopping && response.status===409 ? 'Check for a duplicate delivery reference or changed records. Reopen Shopping to refresh.' :
+      const message = path==='safety' && response.status===400 ? 'Check the reading, subject and corrective action.' :
+        path==='safety' && response.status===409 ? 'Reopen Food Safety to check the latest result.' :
+        shopping && response.status===409 ? 'Check for a duplicate delivery reference or changed records. Reopen Shopping to refresh.' :
         shopping && response.status===400 ? 'Check the supplier, raw ingredients, units and remaining quantities.' :
         path==='sales' && response.status===422 ? 'Insufficient stock. Reopen Sales Management to check quantities.' :
         path==='sales' && response.status===400 ? 'Check the menu items, recipe links and quantities.' :
@@ -36,6 +38,11 @@ export function client(environment,origin,send=fetch,session=null) {
       throw Object.assign(new Error(message),{status:response.status})
     }
     const result = await response.json()
+    if (body && path==='safety' && (result?.requestId!==body.requestId ||
+        result.id!==(body.id??body.requestId) || result.version!==body.expectedVersion+1 ||
+        result.kind!==body.kind || result.subject!==body.subject.trim() || result.reading!==body.reading.trim() ||
+        result.outcome!==body.outcome || result.action!==body.action.trim()))
+      throw Error('Unexpected food safety response')
     if (body && ['suppliers','orders','order-status','receipts'].includes(path) &&
         (result?.requestId!==body.requestId || result.version!==body.expectedVersion+1 ||
          result.id!==(body.id??body.requestId) || (path==='receipts' &&

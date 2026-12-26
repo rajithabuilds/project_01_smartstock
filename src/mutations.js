@@ -7,7 +7,7 @@ export function mutations(client,storage,locks) {
     if (raw === null) return null
     const {scope,request} = JSON.parse(raw)
     if (scope !== key || !Array.isArray(request) || request.length !== 3 ||
-        !/^(suppliers|orders|order-status|receipts|sales|batches|products(\/[a-z0-9-]+(\/movements)?)?|settings\/inventory)$/.test(request[0]) ||
+        !/^(safety|suppliers|orders|order-status|receipts|sales|batches|products(\/[a-z0-9-]+(\/movements)?)?|settings\/inventory)$/.test(request[0]) ||
         !['POST','PUT','PATCH','DELETE'].includes(request[1]) ||
         typeof request[2]?.requestId !== 'string') throw Error('Invalid saved command')
     return request

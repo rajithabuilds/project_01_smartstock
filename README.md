@@ -71,3 +71,5 @@ Base http://127.0.0.1:3000/api for development or http://127.0.0.1:3001/api for 
 - 3.5 Automated regression and integration tests plus manual review above. History grows indefinitely and listing groups all versions. Before scaling, back up and rehearse replay into a separate database, verify counts, IDs, versions, request uniqueness and balances, then compare a derived current-state projection against the log before switching reads. Phase 2 held no durable inventory to migrate. Never reseed as a reset.
 
 [Phase 5.6 shopping, suppliers and receiving review](PHASE56.md)
+
+[Phase 5.7 Food Safety review](PHASE57.md)

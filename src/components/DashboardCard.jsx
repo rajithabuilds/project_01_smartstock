@@ -40,8 +40,9 @@ export function Navigation({settings,close,plan,staff,logout,user}) {
     <button onClick={()=>plan('Preparation')}><Icon name="check"/>Preparation</button>
     <button onClick={()=>plan('Recipe Management')}><Icon name="edit"/>Recipe Management</button>
     {shoppingAccess.some(right=>can(user,right)) && <button onClick={()=>plan('Shopping')}><Icon name="bag"/>Shopping</button>}
-    {['Food Safety','Reports & Analysis'].map((name,i)=>
-      <span key={name}><Icon name={['check','sale'][i]}/>{name}<small>Planned</small></span>)}
+    {(can(user,'safety') || can(user,'audit')) &&
+      <button onClick={()=>plan('Food Safety')}><Icon name="check"/>Food Safety</button>}
+    <span><Icon name="sale"/>Reports &amp; Analysis<small>Planned</small></span>
     <button onClick={settings}><Icon name="settings"/>Settings</button>
     <button onClick={logout}>Sign out - {user.username}</button>
   </nav>

@@ -1,0 +1,10 @@
+.safety summary { cursor:pointer; padding:14px 0; font-weight:600; color:var(--teal) }
+.safety button,.safety select,.safety input { min-height:44px; max-width:100% }
+.safety .primary { width:100%; margin:8px 0 }
+.safety small { display:block; margin:6px 0; line-height:1.5 }
+.safety .outstanding { background:#fff5e7; padding:12px; border-radius:12px; margin:10px 0 }
+.safety .reading { border-top:1px solid #d8dfe0; padding:12px 0 }
+.safety .pass,.safety .fail { display:inline-block; margin:6px 6px 6px 0; padding:3px 9px; border-radius:12px }
+.safety .pass { background:#e3f6ef; color:#095e47 }
+.safety .fail { background:#ffe1da; color:#902916 }
+@media(max-width:450px) { .safety input,.safety select { font-size:16px } }

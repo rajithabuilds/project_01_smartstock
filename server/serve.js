@@ -1,3 +1,6 @@
+import {isolatedStore} from './rehearsal/isolated.js'
+import {reconcile} from './audit.js'
+import {setup} from './setup.js'
 import process from 'node:process'
 import {once} from 'node:events'
 import {connect,seed} from './db.js'
@@ -18,8 +21,10 @@ export async function serve(mode) {
   }
   try {
     const {port} = targets[mode]
-    store = await connect(mode === 'qa')
+    store = mode === 'qa' ? await isolatedStore('interactive-qa') : await connect(false)
     if (databaseMode(store.db.databaseName) !== mode) throw Error('Wrong database')
+    await setup(store.db)
+    await reconcile(store.db)
     if (mode === 'qa') await seed(store)
     server = app(store).listen(port,'127.0.0.1')
     await once(server,'listening')
@@ -27,7 +32,7 @@ export async function serve(mode) {
     for (const signal of ['SIGINT','SIGTERM','SIGBREAK']) process.once(signal,stop)
   } catch {
     process.exitCode = 1
-    console.error('API startup failed. Check port, configuration and local MongoDB.')
+    console.error('API startup failed. Check matching passwords, terminal, port and local MongoDB.')
     await stop()
   }
 }

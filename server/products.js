@@ -1,10 +1,12 @@
+import {authorizeArchive} from './administration.js'
+import {requireRight} from './auth.js'
 import {randomUUID} from 'node:crypto'
 
 export class Invalid extends Error {}
 export const quantity = n => Number.isSafeInteger(n) && n >= 0
 export function check(condition) { if (!condition) throw new Invalid() }
 export function label(value) {
-  check(typeof value === 'string' && value.trim() && value.length <= 120 && !/\p{Cc}/u.test(value))
+  check(typeof value === 'string' && value.isWellFormed() && value.trim() && value.length <= 120 && !/\p{Cc}/u.test(value))
   return value.trim()
 }
 function optionalReason(value = '') {
@@ -21,10 +23,10 @@ export function command(req, fields) {
 }
 
 // Recheck the request after a race, even if the product has since been archived.
-export async function replay(collection, requestId, signature, res, send, fallback) {
+export async function replay(collection, requestId, signature, res, send, fallback, actor) {
   const prior = await collection.findOne({requestId})
   if (prior) {
-    if (prior.signature === signature) send(prior)
+    if (prior.signature === signature && (!prior.actor || prior.actor===actor)) send(prior)
     else res.sendStatus(409)
     return true
   }
@@ -55,9 +57,10 @@ export function products(api,{events}) {
       const {requestId,expectedVersion} = req.body
       const opening = type === 'opening'
       const send = event => res.status(opening ? 201 : 200).json(product(event))
-      const retry = status => replay(events,requestId,signature,res,send,status)
+      const retry = status => replay(events,requestId,signature,res,send,status,req.employee.username)
       if (await retry()) return
       const productId = req.params.id ?? randomUUID()
+      if (type==='archive' && !await authorizeArchive(req,productId)) return res.sendStatus(403)
       const current = opening ? null : await latest(productId)
       if (!opening && (!current || current.archived)) return retry(404)
       if ((current?.version ?? 0) !== expectedVersion) return retry(409)
@@ -71,12 +74,13 @@ export function products(api,{events}) {
       }
       check(quantity(stock))
       const archived = type === 'archive'
+      if (archived && await api.locals.linked(productId)) return res.sendStatus(409)
       const supplied = optionalReason(req.body.reason)
       if (type === 'edit') check(name !== current.name || stock !== before)
       const reason = opening ? 'Opening balance' : archived ? 'Archived' :
         stock === before ? 'Renamed' :
         supplied || (type === 'edit' ? 'Manual stock adjustment' : stock < before ? 'Use' : 'Restock')
-      const event = {productId,version:expectedVersion+1,requestId,signature,name,stock,archived,
+      const event = {actor:req.employee.username,approvedBy:req.approvedBy ?? null,productId,version:expectedVersion+1,requestId,signature,name,stock,archived,
         type,before,after:stock,delta:stock-before,reason,timestamp:new Date()}
       try { await events.insertOne(event) }
       catch (error) {
@@ -87,7 +91,7 @@ export function products(api,{events}) {
     }
   }
   const history = path + '/movements'
-  api.post(history,write('movement',['delta','reason']))
+  api.post(history,requireRight('move'),write('movement',['delta','reason']))
   api.get(history, async (req,res) => {
     const {limit='20',beforeVersion} = req.query
     const positive = value => typeof value === 'string' && /^[1-9]\d*$/.test(value) && quantity(Number(value))
@@ -99,13 +103,15 @@ export function products(api,{events}) {
       filter.version = {$lt:Number(beforeVersion)}
     }
     if (!await latest(req.params.id)) return res.sendStatus(404)
-    const items = await events.find(filter,{projection:{_id:0,signature:0,requestId:0}})
-      .sort({version:-1}).limit(Number(limit)+1).toArray()
+    const projection = {_id:0,signature:0,requestId:0,actor:0,approvedBy:0}
+    const size = Number(limit)+1
+    const items = events.history ? await events.history(filter,projection,size) :
+      await events.find(filter,{projection}).sort({version:-1}).limit(size).toArray()
     const more = items.length > Number(limit)
     if (more) items.pop()
     res.json({items,nextBeforeVersion:more ? items.at(-1).version : null})
   })
-  api.post(base, write('opening',['name','stock']))
-  api.patch(path, write('edit',['name','stock','reason']))
-  api.delete(path, write('archive',[]))
+  api.post(base, requireRight('create'), write('opening',['name','stock']))
+  api.patch(path, requireRight('edit'), write('edit',['name','stock','reason']))
+  api.delete(path, requireRight('archive'), api.locals.serial(write('archive',[])))
 }

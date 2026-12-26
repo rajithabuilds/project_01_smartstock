@@ -1,3 +1,4 @@
+import {stockEvents} from './stockEvents.js'
 import { MongoClient } from 'mongodb'
 import { randomUUID } from 'node:crypto'
 import process from 'node:process'
@@ -23,10 +24,8 @@ export async function connect(test = false, env = process.env) {
     guard()
     const hello = await db.command({ hello:1 })
     if (hello.setName || hello.msg === 'isdbgrid' || !hello.isWritablePrimary) throw Error('Standalone required')
-    const events = db.collection('inventoryEvents')
     initializing = true
-    await events.createIndex({productId:1, version:-1}, {unique:true})
-    await events.createIndex({requestId:1}, {unique:true})
+    const events = await stockEvents(db)
     return {db,events,close}
   } catch (error) { await close(); throw error }
 }

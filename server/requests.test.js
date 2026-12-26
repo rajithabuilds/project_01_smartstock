@@ -1,18 +1,19 @@
+import {isolatedStore} from './rehearsal/isolated.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
-import {connect} from './db.js'
+import {testLogin} from './testLogin.js'
 import {app} from './app.js'
 import {movementRequest,productRequest} from '../src/requests.js'
 
 test('browser payloads work with mandatory and optional reason APIs',async t=>{
-  const store = await connect(true)
+  const store = await isolatedStore()
   t.after(()=>store.close())
   const server = app(store).listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(()=>new Promise(resolve=>server.close(resolve)))
   const base = 'http://127.0.0.1:'+server.address().port+'/api/'
-  const headers = {'Content-Type':'application/json','X-SmartStock-Database':store.db.databaseName}
+  const headers = {Authorization:await testLogin(store,server),'Content-Type':'application/json','X-SmartStock-Database':store.db.databaseName}
   const ids = new Set()
   async function apply([path,method,body],expectedReason) {
     assert.equal(body.reason,expectedReason)

@@ -1,0 +1,13 @@
+.signin { margin:0; min-height:100dvh; display:grid; place-items:center; padding:16px }
+.signin section { width:min(100%,380px); padding:32px; box-shadow:0 14px 40px #1239390d }
+.signin strong { color:var(--teal); font-size:18px }
+.signin h1 { font-size:26px; margin:20px 0 }
+.signin input, .signin button, dialog select { display:block; width:100%; margin:6px 0 16px; min-height:42px }
+dialog { max-height:90dvh; overflow:auto }
+dialog .tick { display:flex; gap:8px; align-items:center; margin:6px 0 }
+dialog .tick input { width:18px; min-height:18px; margin:0; accent-color:var(--teal) }
+.hours { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px; align-items:center; border-top:1px solid #eee; padding-top:8px }
+.hours:has(.tick input:checked) label:not(.tick) { display:none }
+.tabs { display:flex; flex-wrap:wrap; margin:10px 0 }
+.tabs button { margin:2px; padding:6px }
+@media(max-width:450px) { dialog { padding:12px 16px 20px } .signin section { padding:22px } }

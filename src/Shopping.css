@@ -1,0 +1,13 @@
+.shopping .choices { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:12px }
+.shopping .choices button { flex:1; margin:0; padding:6px }
+.shopping [aria-pressed=true] { background:var(--teal); color:white }
+.shopping button,.shopping select,.shopping input:not([type=checkbox]) { min-height:44px; max-width:100% }
+.shopping summary { cursor:pointer; padding:14px 0; font-weight:600 }
+.shopping details { border-top:1px solid #d8dfe0; margin-top:10px }
+.shopping fieldset { background:#f4f8f8; padding:10px; margin:14px 0; border-radius:10px }
+.shopping legend,.shopping strong { font-weight:600; color:#006e70 }
+.shopping .amounts { display:grid; grid-template-columns:minmax(0,1fr) 80px; gap:8px }
+.shopping .amounts label { min-width:0; margin-bottom:0 }
+.shopping .primary { width:100%; margin:10px 0 }
+.shopping small { display:block; margin:6px 0 }
+@media(max-width:380px) { .shopping .choices { font-size:14px } }

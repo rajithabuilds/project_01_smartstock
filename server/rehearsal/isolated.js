@@ -46,14 +46,22 @@ async function launch(dir) {
   if (port <= 1024 || port === 27017) throw Error('Expected ephemeral Windows port')
   const child = spawn('C:/Program Files/MongoDB/Server/8.2/bin/mongod.exe',
     ['--bind_ip',host,'--port',String(port),'--dbpath',dir,'--wiredTigerCacheSizeGB','0.25'],
-    {windowsHide:true,stdio:['ignore','pipe','ignore']})
+    {windowsHide:true,stdio:['ignore','pipe','pipe']})
+  const started=Date.now()
+  let stopping=false, stderr='', startup=''
+  child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-2048)})
+  const describe=()=>`pid=${child.pid} port=${port} elapsed=${Date.now()-started}ms exit=${child.exitCode} signal=${child.signalCode}`
+  child.once('close',()=>{
+    if(!stopping) console.error('Unexpected disposable MongoDB exit',describe(),stderr)
+  })
   const exited = new Promise(done=>{
     child.once('error',done)
-    child.once('exit',done)
+    child.once('close',done)
   })
   const client = new MongoClient('mongodb://'+host+':'+port,{
     directConnection:true,serverSelectionTimeoutMS:5000,writeConcern:{w:1,j:true}})
   async function stop() {
+    stopping=true
     try { await client.close() }
     finally {
       if (child.pid && child.exitCode === null) child.kill()
@@ -63,17 +71,17 @@ async function launch(dir) {
   try {
     await new Promise((ready,fail)=>{
       const timer = setTimeout(()=>fail(Error('Startup timeout')),15000)
-      let tail = ''
+      // Keep only a bounded startup tail for synthetic test failures.
       child.stdout.on('data',chunk=>{
-        tail = (tail + chunk).slice(-65536)
-        if (tail.includes('Waiting for connections')) {
+        startup = (startup + chunk).slice(-65536)
+        if (startup.includes('Waiting for connections')) {
           clearTimeout(timer)
           child.stdout.removeAllListeners('data')
           child.stdout.resume()
           ready()
         }
       })
-      exited.then(()=>{ clearTimeout(timer); fail(Error('Standalone exited')) })
+      exited.then(result=>{ clearTimeout(timer); fail(result instanceof Error?result:Error('Standalone exited')) })
     })
     const admin = client.db('admin')
     const hello = await admin.command({hello:1})
@@ -89,7 +97,11 @@ async function launch(dir) {
       return db
     }
     return {fresh,stop,client}
-  } catch (error) { await stop(); throw error }
+  } catch (error) {
+    console.error('Disposable startup failed',describe(),startup.slice(-2048),stderr)
+    await stop()
+    throw error
+  }
 }
 
 export async function isolatedStore(mode) {

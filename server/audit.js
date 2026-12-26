@@ -27,7 +27,7 @@ export async function publish(db,collection,id,event,res) {
 
 export async function reconcile(db) {
   const pending = []
-  for (const name of ['employees','restaurant','approvals','planning']) {
+  for (const name of ['employees','restaurant','approvals','planning','sessions']) {
     const collection = db.collection(name)
     const docs = collection.find({'pendingAudit.0':{$exists:true}},{projection:{pendingAudit:1}})
     for await (const doc of docs) {

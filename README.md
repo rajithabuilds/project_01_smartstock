@@ -75,3 +75,5 @@ Base http://127.0.0.1:3000/api for development or http://127.0.0.1:3001/api for 
 [Phase 5.7 Food Safety review](PHASE57.md)
 
 [Phase 5.8 daily reconciliation and reports review](PHASE58.md)
+
+[Phase 5.9 recovery and CEO acceptance checklist](PHASE59.md)

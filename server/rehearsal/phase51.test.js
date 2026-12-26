@@ -28,8 +28,9 @@ async function serve(t,store) {
     const response = await fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{
       method,body:JSON.stringify(body),headers:{Authorization,'Content-Type':'application/json',
         'X-SmartStock-Database':store.db.databaseName}})
-    if (Array.isArray(status)) assert.ok(status.includes(response.status))
-    else assert.equal(response.status,status)
+    const context=method+' '+path+' returned '+response.status+' expected '+status
+    if (Array.isArray(status)) assert.ok(status.includes(response.status),context)
+    else assert.equal(response.status,status,context)
     return response.status<300 ? response.json() : response.text()
   }
 }
@@ -54,6 +55,7 @@ test('isolated migration, concurrency, restart and recovery',async t=>{
   await old(path,'DELETE',cmd(2))
   await old(settings,'PUT',threshold)
   const snapshot = await events.find().sort({productId:1,version:1}).toArray()
+  t.diagnostic('Frozen synthetic source rows='+snapshot.length)
   await t.test('bad source signature leaves no usable target',async()=>{
     const bad = await box.fresh(), target = await box.fresh()
     await bad.collection('inventoryEvents').insertMany(snapshot.map(e=>
@@ -64,6 +66,7 @@ test('isolated migration, concurrency, restart and recovery',async t=>{
   })
   const db = await box.fresh()
   const store = await migrate(source,db)
+  t.diagnostic('Verified import rows='+((await store.read()).next-1))
   const api = await serve(t,store)
   await t.test('unchanged legacy history, archive, settings and replay',async()=>{
     await assert.rejects(migrate(source,db),Invalid)
@@ -163,6 +166,7 @@ test('isolated migration, concurrency, restart and recovery',async t=>{
     const lost = transfer(line(raw,-1,3),line(cooked,1,3))
     await store.execute(lost)
     assert.deepEqual(await events.find().sort({productId:1,version:1}).toArray(),snapshot)
+    t.diagnostic('Before restart next sequence='+ (await store.read()).next)
     const recoveredDb = await box.restart(db)
     const restarted = await open(recoveredDb)
     const before = await restarted.read()
@@ -173,6 +177,7 @@ test('isolated migration, concurrency, restart and recovery',async t=>{
     const target = await recovery.fresh()
     assert.throws(()=>restore(target,bytes.subarray(1),checksum),Invalid)
     await assert.rejects(open(target),Invalid)
+    t.diagnostic('Restart recovered next='+before.next+' backup bytes='+bytes.length)
     const restored = await restore(target,bytes,checksum)
     assert.deepEqual(await restored.read(),before)
     await restored.execute(lost)

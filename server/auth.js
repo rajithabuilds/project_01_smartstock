@@ -73,9 +73,11 @@ export function authentication(api,{db}) {
       }
       const token = randomBytes(32).toString('hex')
       const expires = new Date(Date.now()+lifetime)
-      await sessions.deleteMany({expires:{$lte:new Date()}})
-      await audit(db,id,'Login')
-      await sessions.insertOne({_id:digest(token),employee:id,version:user.version,expires})
+      await sessions.deleteMany({expires:{$lte:new Date()},'pendingAudit.0':{$exists:false}})
+      const event=entry(id,'Login')
+      const key=digest(token)
+      await sessions.insertOne({_id:key,employee:id,version:user.version,expires,pendingAudit:[event]},durable)
+      await publish(db,sessions,key,event,res)
       res.json({token,user:view(user),expires})
     } finally { running-- }
   })
@@ -92,8 +94,10 @@ export function authentication(api,{db}) {
   })
   api.get('/api/me',(req,res)=>res.json(req.employee))
   api.post('/api/logout',async(req,res)=>{
-    await sessions.deleteOne({_id:req.sessionKey})
-    await audit(db,req.employee.username,'Logout')
+    const event=entry(req.employee.username,'Logout')
+    const result=await sessions.updateOne({_id:req.sessionKey,expires:{$gt:new Date()}},
+      {$set:{expires:new Date(0)},$push:{pendingAudit:event}},durable)
+    if(result.modifiedCount) await publish(db,sessions,req.sessionKey,event,res)
     res.json({ok:true})
   })
 }
@@ -101,7 +105,12 @@ export function authentication(api,{db}) {
 export function requireRight(right) {
   return async(req,res,next)=>{
     if (right==='manageStaff' ? req.employee.role==='manager' : can(req.employee,right)) return next()
-    await audit(req.app.locals.db,req.employee.username,'Denied',right)
+    const db=req.app.locals.db
+    const sessions=db.collection('sessions')
+    const event=entry(req.employee.username,'Denied',right)
+    const result=await sessions.updateOne({_id:req.sessionKey},{$push:{pendingAudit:event}},durable)
+    if(result.modifiedCount) await publish(db,sessions,req.sessionKey,event,res)
+    else await db.collection('activity').insertOne(event,durable)
     res.sendStatus(403)
   }
 }

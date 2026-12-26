@@ -1,0 +1,10 @@
+.reports summary { cursor:pointer; padding:14px 0; font-weight:600; color:var(--teal) }
+.reports details { border-top:1px solid #d8dfe0; margin-top:8px }
+.reports small { display:block; font-weight:400; margin:5px 0 }
+.reports dl { background:#f4f8f8; padding:12px; border-radius:12px }
+.reports dl div { display:flex; flex-wrap:wrap; justify-content:space-between; padding:4px 0; gap:4px }
+.reports dd { margin:0; font-variant-numeric:tabular-nums }
+.reports dl div:last-child { font-weight:700; border-top:1px solid #cadcdd }
+.reports button,.reports input,.reports select { min-height:44px; max-width:100% }
+.reports .primary { width:100%; margin:8px 0 }
+@media(max-width:450px) { .reports input,.reports select { font-size:16px } }

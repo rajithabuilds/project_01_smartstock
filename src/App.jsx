@@ -4,6 +4,7 @@ import {useState,useEffect,useLayoutEffect,useRef} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard,{Navigation,Icon,Modal,InventoryRow} from './components/DashboardCard'
 import {can} from '../access.js'
+import Reports from './Reports.jsx'
 import Safety from './Safety.jsx'
 import Shopping from './Shopping.jsx'
 import Sales from './Sales.jsx'
@@ -108,7 +109,7 @@ export default function App({connection,user,logout,clear}) {
     setMessage('')
     try {
       const result=await journal().save(request)
-      const messages={safety:'Food safety check recorded.',suppliers:'Supplier saved.',orders:'Draft saved.', 'order-status':'Order updated locally.',
+      const messages={reconcile:'Stock reconciliation recorded.',safety:'Food safety check recorded.',suppliers:'Supplier saved.',orders:'Draft saved.', 'order-status':'Order updated locally.',
         receipts:'Delivery recorded and stock updated.',batches:'Batch recorded.',sales:'Sale recorded.'}
       finish(result,result.confirmed ? messages[request[0]] ?? '' : '')
     }
@@ -143,7 +144,7 @@ export default function App({connection,user,logout,clear}) {
     finally { setBusy(false) }
   }
   const notice = error && <div role="alert">{error}
-    {pending && <p>{pending[1]} {pending[0]} | {pending[2].subject ?? pending[2].reference ?? pending[2].action ?? pending[2].supplierId ?? pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold ?? pending[2].actual ?? pending[2].items?.map(i=>i.count+" x "+i.menuId).join(", ")} | {pending[2].requestId}</p>}
+    {pending && <p>{pending[1]} {pending[0]} | {pending[2].productId ?? pending[2].subject ?? pending[2].reference ?? pending[2].action ?? pending[2].supplierId ?? pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold ?? pending[2].actual ?? pending[2].items?.map(i=>i.count+" x "+i.menuId).join(", ")} | {pending[2].requestId}</p>}
     {pending && <button ref={retryButton} type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>
@@ -216,6 +217,7 @@ export default function App({connection,user,logout,clear}) {
         {notice}
         <fieldset disabled={locked}>
           {panel==='SmartStock' ? navigation :
+           panel==='Reports & Analysis' ? <Reports {...{api,user,save}}/> :
            panel==='Food Safety' ? <Safety {...{api,user,save}}/> :
            panel==='Shopping' ? <Shopping {...{api,user,save}}/> :
            panel==='Sales Management' ? <Sales {...{api,user,save}}/> :

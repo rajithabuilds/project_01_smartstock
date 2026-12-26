@@ -20,7 +20,9 @@ export function client(environment,origin,send=fetch,session=null) {
     if (!response.ok) {
       if (response.status===401 && session) session.expired()
       const shopping=['suppliers','orders','order-status','receipts'].includes(path)
-      const message = path==='safety' && response.status===400 ? 'Check the reading, subject and corrective action.' :
+      const message = path==='reconcile' && response.status===409 ? 'Stock, date or settings changed. Reopen Reports and recount.' :
+        path==='reconcile' && response.status===400 ? 'Check the whole quantity and reason for the change.' :
+        path==='safety' && response.status===400 ? 'Check the reading, subject and corrective action.' :
         path==='safety' && response.status===409 ? 'Reopen Food Safety to check the latest result.' :
         shopping && response.status===409 ? 'Check for a duplicate delivery reference or changed records. Reopen Shopping to refresh.' :
         shopping && response.status===400 ? 'Check the supplier, raw ingredients, units and remaining quantities.' :
@@ -38,6 +40,11 @@ export function client(environment,origin,send=fetch,session=null) {
       throw Object.assign(new Error(message),{status:response.status})
     }
     const result = await response.json()
+    if (body && path==='reconcile' && (result?.requestId!==body.requestId ||
+        result.productId!==body.productId || result.version!==body.expectedVersion+1 ||
+        result.type!==body.type || result.after!==result.before+result.delta ||
+        (body.type==='count'?result.after!==body.amount:result.delta!==-body.amount)))
+      throw Error('Unexpected reconciliation response')
     if (body && path==='safety' && (result?.requestId!==body.requestId ||
         result.id!==(body.id??body.requestId) || result.version!==body.expectedVersion+1 ||
         result.kind!==body.kind || result.subject!==body.subject.trim() || result.reading!==body.reading.trim() ||

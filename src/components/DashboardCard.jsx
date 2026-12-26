@@ -42,7 +42,8 @@ export function Navigation({settings,close,plan,staff,logout,user}) {
     {shoppingAccess.some(right=>can(user,right)) && <button onClick={()=>plan('Shopping')}><Icon name="bag"/>Shopping</button>}
     {(can(user,'safety') || can(user,'audit')) &&
       <button onClick={()=>plan('Food Safety')}><Icon name="check"/>Food Safety</button>}
-    <span><Icon name="sale"/>Reports &amp; Analysis<small>Planned</small></span>
+    {(can(user,'reports') || can(user,'reconcile')) &&
+      <button onClick={()=>plan('Reports & Analysis')}><Icon name="sale"/>Reports &amp; Analysis</button>}
     <button onClick={settings}><Icon name="settings"/>Settings</button>
     <button onClick={logout}>Sign out - {user.username}</button>
   </nav>

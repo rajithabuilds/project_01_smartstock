@@ -67,7 +67,7 @@ export function planning(api,{db,events}) {
       const product=await events.findOne({productId:next.productId},{sort:{version:-1}})
       check(product?.archived===false)
       const previous=await db.collection('inventoryEvents').findOne({
-        type:{$in:['batch','sale','receipt']},effects:{$elemMatch:{productId:next.productId,
+        type:{$in:['batch','sale','receipt','count','waste']},effects:{$elemMatch:{productId:next.productId,stage:{$exists:true},
           $or:[{stage:{$ne:next.state}},{base:{$ne:baseUnit(next.unit)}}]}}
       },{projection:{_id:1}})
       if(previous) return res.sendStatus(409)

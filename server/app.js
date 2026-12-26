@@ -3,6 +3,7 @@ import {settings} from './settings.js'
 import {databaseMode,targets} from '../environments.js'
 import {authentication} from './auth.js'
 import {administration,reserveApprovalIds} from './administration.js'
+import {reports} from './reports.js'
 import {safety} from './safety.js'
 import {shopping} from './shopping.js'
 import {sales} from './sales.js'
@@ -51,6 +52,7 @@ export function app(store) {
     sales(api,store)
     shopping(api,store)
     safety(api,store)
+    reports(api,store)
   }
   products(api,store)
   settings(api,store)

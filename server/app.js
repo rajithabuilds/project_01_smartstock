@@ -3,6 +3,7 @@ import {settings} from './settings.js'
 import {databaseMode,targets} from '../environments.js'
 import {authentication} from './auth.js'
 import {administration,reserveApprovalIds} from './administration.js'
+import {shopping} from './shopping.js'
 import {sales} from './sales.js'
 import {preparation} from './preparation.js'
 import {planning} from './planning.js'
@@ -47,6 +48,7 @@ export function app(store) {
   if (store.events.history) {
     preparation(api,store)
     sales(api,store)
+    shopping(api,store)
   }
   products(api,store)
   settings(api,store)

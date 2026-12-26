@@ -7,6 +7,7 @@ export async function stockEvents(db) {
   await rows.createIndex({productId:1,version:-1},{unique:true})
   await rows.createIndex({requestId:1},{unique:true})
   await rows.createIndex({claims:1},{unique:true,sparse:true})
+  await rows.createIndex({receiptKey:1},{unique:true,sparse:true})
   const expand=[
     {$project:{lines:{$ifNull:['$effects',['$$ROOT']]}}},
     {$unwind:'$lines'},{$replaceWith:'$lines'},{$unset:'claims'}

@@ -69,3 +69,5 @@ Base http://127.0.0.1:3000/api for development or http://127.0.0.1:3001/api for 
 - 3.3 Each product event includes before, after, delta, reason and timestamp. Version orders events even if clocks change. One insert atomically records state and history. No cross-product transactions or tamper-proof audit guarantees.
 - 3.4 React reads the API. Settings use reserved stream _settings with threshold, version, request metadata and timestamp. Phase 5.5 now uses recipe-based sales deductions.
 - 3.5 Automated regression and integration tests plus manual review above. History grows indefinitely and listing groups all versions. Before scaling, back up and rehearse replay into a separate database, verify counts, IDs, versions, request uniqueness and balances, then compare a derived current-state projection against the log before switching reads. Phase 2 held no durable inventory to migrate. Never reseed as a reset.
+
+[Phase 5.6 shopping, suppliers and receiving review](PHASE56.md)

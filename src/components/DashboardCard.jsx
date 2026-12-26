@@ -1,3 +1,5 @@
+import {can} from '../../access.js'
+import {shoppingAccess} from '../../shopping.js'
 import {useEffect,useRef} from 'react'
 
 const paths = {
@@ -37,8 +39,9 @@ export function Navigation({settings,close,plan,staff,logout,user}) {
     <button onClick={()=>plan('Sales Management')}><Icon name="sale"/>Sales Management</button>
     <button onClick={()=>plan('Preparation')}><Icon name="check"/>Preparation</button>
     <button onClick={()=>plan('Recipe Management')}><Icon name="edit"/>Recipe Management</button>
-    {['Shopping','Food Safety','Reports & Analysis'].map((name,i)=>
-      <span key={name}><Icon name={['bag','check','sale'][i]}/>{name}<small>Planned</small></span>)}
+    {shoppingAccess.some(right=>can(user,right)) && <button onClick={()=>plan('Shopping')}><Icon name="bag"/>Shopping</button>}
+    {['Food Safety','Reports & Analysis'].map((name,i)=>
+      <span key={name}><Icon name={['check','sale'][i]}/>{name}<small>Planned</small></span>)}
     <button onClick={settings}><Icon name="settings"/>Settings</button>
     <button onClick={logout}>Sign out - {user.username}</button>
   </nav>

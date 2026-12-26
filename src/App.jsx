@@ -4,6 +4,7 @@ import {useState,useEffect,useLayoutEffect,useRef} from 'react'
 import {inventoryView,parseQuantity} from './inventory'
 import DashboardCard,{Navigation,Icon,Modal,InventoryRow} from './components/DashboardCard'
 import {can} from '../access.js'
+import Shopping from './Shopping.jsx'
 import Sales from './Sales.jsx'
 import Preparation from './Preparation.jsx'
 import Planner from './Planner.jsx'
@@ -106,7 +107,8 @@ export default function App({connection,user,logout,clear}) {
     setMessage('')
     try {
       const result=await journal().save(request)
-      const messages={batches:'Batch recorded.',sales:'Sale recorded.'}
+      const messages={suppliers:'Supplier saved.',orders:'Draft saved.', 'order-status':'Order updated locally.',
+        receipts:'Delivery recorded and stock updated.',batches:'Batch recorded.',sales:'Sale recorded.'}
       finish(result,result.confirmed ? messages[request[0]] ?? '' : '')
     }
     catch { finish({failed:true}) }
@@ -140,7 +142,7 @@ export default function App({connection,user,logout,clear}) {
     finally { setBusy(false) }
   }
   const notice = error && <div role="alert">{error}
-    {pending && <p>{pending[1]} {pending[0]} | {pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold ?? pending[2].actual ?? pending[2].items?.map(i=>i.count+" x "+i.menuId).join(", ")} | {pending[2].requestId}</p>}
+    {pending && <p>{pending[1]} {pending[0]} | {pending[2].reference ?? pending[2].action ?? pending[2].supplierId ?? pending[2].name ?? pending[2].reason ?? pending[2].delta ?? pending[2].threshold ?? pending[2].actual ?? pending[2].items?.map(i=>i.count+" x "+i.menuId).join(", ")} | {pending[2].requestId}</p>}
     {pending && <button ref={retryButton} type="button" disabled={busy} onClick={()=>save(pending)}>Retry save</button>}
     <button type="button" disabled={busy} onClick={()=>location.reload()}>Reload</button>
   </div>
@@ -213,6 +215,7 @@ export default function App({connection,user,logout,clear}) {
         {notice}
         <fieldset disabled={locked}>
           {panel==='SmartStock' ? navigation :
+           panel==='Shopping' ? <Shopping {...{api,user,save}}/> :
            panel==='Sales Management' ? <Sales {...{api,user,save}}/> :
            panel==='Preparation' ? <Preparation {...{api,user,save}}/> :
            ['Menu Planner','Recipe Management'].includes(panel) ? <Planner {...{api,user,panel}}/> :

@@ -19,7 +19,10 @@ export function client(environment,origin,send=fetch,session=null) {
       throw Error('Unverified save response')
     if (!response.ok) {
       if (response.status===401 && session) session.expired()
-      const message = path==='sales' && response.status===422 ? 'Insufficient stock. Reopen Sales Management to check quantities.' :
+      const shopping=['suppliers','orders','order-status','receipts'].includes(path)
+      const message = shopping && response.status===409 ? 'Check for a duplicate delivery reference or changed records. Reopen Shopping to refresh.' :
+        shopping && response.status===400 ? 'Check the supplier, raw ingredients, units and remaining quantities.' :
+        path==='sales' && response.status===422 ? 'Insufficient stock. Reopen Sales Management to check quantities.' :
         path==='sales' && response.status===400 ? 'Check the menu items, recipe links and quantities.' :
         path==='batches' && response.status===422 ? 'Insufficient raw stock or cooked quantity exceeds the limit.' :
         path==='batches' && response.status===400 ? 'Check the batch quantities, units and ingredient links.' :
@@ -33,6 +36,11 @@ export function client(environment,origin,send=fetch,session=null) {
       throw Object.assign(new Error(message),{status:response.status})
     }
     const result = await response.json()
+    if (body && ['suppliers','orders','order-status','receipts'].includes(path) &&
+        (result?.requestId!==body.requestId || result.version!==body.expectedVersion+1 ||
+         result.id!==(body.id??body.requestId) || (path==='receipts' &&
+         (result.reference!==body.reference.trim().normalize('NFKC').trim() || result.effects?.length!==body.lines.length))))
+      throw Error('Unexpected shopping response')
     if (path==='sales' && body && (result?.id!==body.requestId || result.catalogVersion!==body.expectedVersion ||
         !Array.isArray(result.sold) || result.sold.length!==body.items.length ||
         body.items.some((item,i)=>result.sold[i]?.menuId!==item.menuId || result.sold[i]?.count!==item.count)))

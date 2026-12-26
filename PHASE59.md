@@ -2,7 +2,7 @@
 
 ## Review status
 
-Engineering completed the isolated exercise. Independent Architecture and QA review, browser checks, disposition of the historical failure and CEO acceptance remain pending. This work does not authorise migration or release.
+Architecture and QA independently approved 8b384fa for development. Shane approved 5.9 on 26 December 2026. QA reported 93/93 regression, 17/17 rehearsal, 6/6 recovery, lint, build and responsive browser checks passed. Synthetic previous-day balances survived restart. Natural midnight rollover and physical touch remain unverified. Historical rehearsal cause unknown. Medium risk accepted for development only. Live migration blocked pending separate investigation, rollback verification and approval. Await CEO acceptance. No merge or release.
 
 ### Historical Phase 5.1 investigation
 
